@@ -1874,12 +1874,18 @@ int emu_widescreen_active(void) { return wsActive; }
 
 static void cheats_apply(void)
 {
-	int ws = 0;
+	int ws = 0, slot = 0;
 	retro_cheat_reset();
 	for (int i = 0; i < ncheats; i++) {
 		int on = cheats[i].on;
 		if (cfg.widescreen && is_widescreen_cheat(cheats[i].desc)) { on = 1; ws = 1; }
-		if (on) retro_cheat_set(i, true, cheats[i].code);
+		if (!on) continue;
+		/* The core's retro_cheat_set only enables an entry that already
+		 * exists (a new one is added disabled), so set it twice: the first
+		 * call adds it at 'slot', the second edits it and turns it on. */
+		retro_cheat_set(slot, true, cheats[i].code);
+		retro_cheat_set(slot, true, cheats[i].code);
+		slot++;
 	}
 	if (wsActive != ws) varsDirty = 1;   /* overscan "hack" follows it */
 	wsActive = ws;
