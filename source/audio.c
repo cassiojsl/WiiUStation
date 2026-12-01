@@ -542,6 +542,22 @@ void audio_pause(int pause)
 	if (opened) SDL_PauseAudio(pause);
 }
 
+/* Start of a game session (also after the menu): begin with a buffer of
+ * silence at the target level.  An empty one made the core's auto frameskip
+ * think the sound was about to run dry and skip frames (an fps dip). */
+void audio_prime(void)
+{
+	size_t n;
+	if (!opened) return;
+	n = audio_target_frames();
+	SDL_LockAudio();
+	memset(ring, 0, sizeof(ring));
+	rpos = 0;
+	wpos = (uint32_t)n;
+	resamplePos = 0;
+	SDL_UnlockAudio();
+}
+
 /* Linear resampling from the core's rate (44.1 kHz) to the device rate. */
 void audio_push(const int16_t *in, size_t count)
 {

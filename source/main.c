@@ -2344,6 +2344,7 @@ static void run_game(void)
 	wiiu_home_button_ingame(1);
 	video_set_ingame(1);
 	video_set_vsync(cfg.vsync);
+	audio_prime();
 	audio_pause(!cfg.audio);
 	hotkey_pressed();   /* arm the latch */
 
