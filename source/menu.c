@@ -5293,13 +5293,20 @@ static int nav(const hitem_t *it, int n, int cur, int dx, int dy)
 	int best = cur;
 	float bestScore = 1e9f;
 	float cx = it[cur].r.x + it[cur].r.w / 2.0f, cy = it[cur].r.y + it[cur].r.h / 2.0f;
-	for (int i = 0; i < n; i++) {
-		if (i == cur) continue;
-		float x = it[i].r.x + it[i].r.w / 2.0f - cx, y = it[i].r.y + it[i].r.h / 2.0f - cy;
-		float along = x * dx + y * dy, across = fabsf(x * dy) + fabsf(y * dx);
-		if (along <= 4) continue;
-		float score = along + across * 2.2f;
-		if (score < bestScore) { bestScore = score; best = i; }
+	/* Left / right: an item in the same row wins over one in another row, even if
+	 * that one is closer in a straight line (Settings -> left is Games, not the
+	 * Achievements card above it).  Without one in the row, the closest wins. */
+	for (int pass = dx ? 0 : 1; pass < 2; pass++) {
+		for (int i = 0; i < n; i++) {
+			if (i == cur) continue;
+			float x = it[i].r.x + it[i].r.w / 2.0f - cx, y = it[i].r.y + it[i].r.h / 2.0f - cy;
+			float along = x * dx + y * dy, across = fabsf(x * dy) + fabsf(y * dx);
+			if (along <= 4) continue;
+			if (pass == 0 && across >= (it[cur].r.h + it[i].r.h) / 2.0f) continue;   /* not in the row */
+			float score = along + across * 2.2f;
+			if (score < bestScore) { bestScore = score; best = i; }
+		}
+		if (best != cur) break;
 	}
 	return best;
 }
