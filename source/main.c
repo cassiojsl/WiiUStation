@@ -1891,6 +1891,7 @@ static void cheats_load(void)
 	char base[256], line[700];
 	FILE *f = NULL;
 	ncheats = 0;
+	memset(cheats, 0, sizeof(cheats));
 	chtPath[0] = 0;
 	snprintf(base, sizeof(base), "%s", gameName);
 	char *dot = strrchr(base, '.');
