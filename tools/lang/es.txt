@@ -617,3 +617,118 @@
 629|Construcción
 630|Tarot
 631|Utilidad
+632|Color de fondo
+633|Gris oscuro
+634|Negro
+635|Azul marino
+636|Gris claro
+637|Color del fondo detrás de la imagen (Dark frame).
+638|Color del fondo detrás de la imagen (Solid frame).
+639|Estilo del fondo
+640|Sólido
+641|Degradado
+642|Sólido: un color. Degradado: va del color elegido a un tono más oscuro abajo.
+643|Azul medio
+644|Gris medio
+645|Blanco grisáceo
+646|Verde suave
+647|Automático (tema)
+648|Animación del fondo
+649|Figuras
+650|Ondas
+651|Estrellas
+652|Cuadrícula neón
+653|Bloques que caen
+654|El fondo animado del menú: figuras, ondas, estrellas, cuadrícula neón, bloques que caen o apagado. Solo en el menú.
+655|RetroAchievements...
+656|Cuenta
+657|Iniciar sesión...
+658|Cerrar sesión
+659|Sin sesión
+660|Conectando...
+661|puntos
+662|Softcore: los estados guardados y los trucos siguen funcionando.
+663|A: iniciar sesión   B: volver
+664|A: cerrar sesión   B: volver
+665|Usuario de RetroAchievements
+666|Contraseña de RetroAchievements
+667|Logro desbloqueado:
+668|¡Todos los logros de este juego desbloqueados!
+669|Inicia sesión en RetroAchievements para conseguir logros en tus juegos.
+670|Carátula desenfocada
+671|Puntería del Wii Remote: izquierda / derecha
+672|Puntería del Wii Remote: arriba / abajo
+673|Mueve la puntería del Wii Remote hacia los lados si los disparos caen a la izquierda o la derecha de donde apuntas.
+674|Mueve la puntería del Wii Remote hacia arriba o abajo si los disparos caen por encima o por debajo de donde apuntas.
+675|Marco sólido
+676|Púrpura oscuro
+677|Vino
+678|Marrón
+484|Verde azulado
+679|Oliva
+479|Rosa
+680|Arena
+681|Azul cielo
+684|Se aplica la próxima vez que se abra WiiUStation.
+685|Crema
+686|Rosa claro
+687|Menta
+688|Lavanda
+689|Melocotón
+690|Amarillo claro
+691|Plata
+278|Blanco
+692|Saltar 1 fotograma
+693|Saltar 2 fotogramas
+694|Saltar 3 fotogramas
+695|Saltar 4 fotogramas
+696|Saltar 5 fotogramas
+697|Automático salta fotogramas solo cuando el juego va lento. Saltar 1-5 siempre salta esa cantidad tras cada fotograma dibujado: más rápido, pero menos fluido.
+698|Marco del juego
+699|Torres
+700|El fondo animado del menú: formas, olas, estrellas, rejilla neón, torres o desactivado. Solo en el menú.
+703|Sin definir
+709|Renderizador de vídeo
+710|P.E.Op.S. (seguro)
+711|Unai (más rápido, experimental)
+712|Elige el renderizador de imagen al iniciar el juego. P.E.Op.S. es el seguro. Unai puede ser más rápido, pero es experimental en esta consola.
+713|Nieve
+714|El fondo animado del menú: figuras, ondas, nieve, cuadrícula neón o apagado. Solo en el menú.
+715|Logros
+716|Desbloqueado
+717|Este juego no tiene logros.
+718|%u de %u desbloqueados, %u de %u puntos
+
+719|Escribe tu nombre de usuario...
+720|Escribe tu contraseña...
+721|Restablecer todos los ajustes...
+722|¿Restablecer todos los ajustes?
+723|Devuelve todos los ajustes a sus valores por defecto. La carpeta de juegos se conserva. Pregunta antes.
+724|Se restablecieron todos los ajustes.
+725|Todos los ajustes vuelven a su valor por defecto, incluidos los de cada juego.
+726|La carpeta de juegos, las partidas guardadas y la sesión de RetroAchievements se conservan.
+727|Orden
+728|Desbloqueados primero
+729|Bloqueados primero
+730|Más puntos primero
+731|Menos puntos primero
+732|Orden del juego
+733|Y: cambiar el orden
+734|Solo softcore
+735|WiiUStation solo admite logros softcore: el modo hardcore no está disponible.
+736|Los estados guardados y los trucos siguen funcionando, y tus logros cuentan como softcore.
+737|Más progreso primero
+738|Por nombre
+739|No se pudo cargar tu progreso.
+740|%u de %u logros
+741|Todavía no hay juegos de PlayStation con logros.
+742|No se pudieron cargar los logros.
+743|Todos los juegos...
+744|Todos los juegos de tu carpeta de juegos.
+745|Mira, copia y borra las partidas de tus tarjetas de memoria.
+746|Tus capturas de pantalla.
+747|Idioma, imagen, sonido, controles y más.
+748|Quién hizo WiiUStation y los proyectos que usa.
+749|Cierra WiiUStation y vuelve al menú de Wii U.
+750|Izquierda / Derecha: categorías   Arriba / Abajo: elementos
+751|El fondo animado del menú: figuras, ondas, nieve o apagado. Solo en el menú.

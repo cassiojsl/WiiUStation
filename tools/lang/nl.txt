@@ -617,3 +617,118 @@
 629|Bouwen
 630|Tarot
 631|Hulpprogramma
+632|Achtergrondkleur
+633|Donkergrijs
+634|Zwart
+635|Marineblauw
+636|Lichtgrijs
+637|Achtergrondkleur achter het beeld (Dark frame).
+638|Achtergrondkleur achter het beeld (Solid frame).
+639|Achtergrondstijl
+640|Effen
+641|Verloop
+642|Effen: één kleur. Verloop: van die kleur naar een donkerder tint onderaan.
+643|Middelblauw
+644|Middelgrijs
+645|Gebroken wit
+646|Zacht groen
+647|Automatisch (thema)
+648|Achtergrondanimatie
+649|Vormen
+650|Golven
+651|Sterren
+652|Neon-raster
+653|Vallende blokken
+654|De bewegende achtergrond van het menu: vormen, golven, sterren, neon-raster, vallende blokken of uit. Alleen in het menu.
+655|RetroAchievements...
+656|Account
+657|Inloggen...
+658|Uitloggen
+659|Niet ingelogd
+660|Verbinden...
+661|punten
+662|Softcore: savestates en cheats blijven werken.
+663|A: inloggen   B: terug
+664|A: uitloggen   B: terug
+665|RetroAchievements-gebruikersnaam
+666|RetroAchievements-wachtwoord
+667|Prestatie ontgrendeld:
+668|Alle prestaties van dit spel ontgrendeld!
+669|Log in bij RetroAchievements om prestaties in je spellen te verdienen.
+670|Wazige hoes
+671|Wii Remote-richten: links / rechts
+672|Wii Remote-richten: omhoog / omlaag
+673|Verschuift het richten van de Wii Remote zijwaarts als de schoten links of rechts van het richtpunt landen.
+674|Verschuift het richten van de Wii Remote omhoog of omlaag als de schoten boven of onder het richtpunt landen.
+675|Effen lijst
+676|Donkerpaars
+677|Wijnrood
+678|Bruin
+484|Blauwgroen
+679|Olijf
+479|Roze
+680|Zand
+681|Hemelsblauw
+684|Geldt bij de volgende start van WiiUStation.
+685|Crème
+686|Lichtroze
+687|Munt
+688|Lavendel
+689|Perzik
+690|Lichtgeel
+691|Zilver
+278|Wit
+692|1 frame overslaan
+693|2 frames overslaan
+694|3 frames overslaan
+695|4 frames overslaan
+696|5 frames overslaan
+697|Auto slaat frames alleen over als het spel te traag is. Overslaan 1-5 slaat na elk getekend frame altijd dat aantal over: sneller, maar minder vloeiend.
+698|Spelframe
+699|Torens
+700|De bewegende menu-achtergrond: vormen, golven, sterren, neonraster, torens of uit. Alleen in het menu.
+703|Niet ingesteld
+709|Videorenderer
+710|P.E.Op.S. (veilig)
+711|Unai (sneller, experimenteel)
+712|Kiest de beeldrenderer bij het starten van een spel. P.E.Op.S. is de veilige. Unai kan sneller zijn, maar is experimenteel op deze console.
+713|Sneeuw
+714|De bewegende achtergrond van het menu: vormen, golven, sneeuw, neon-raster of uit. Alleen in het menu.
+715|Prestaties
+716|Ontgrendeld
+717|Dit spel heeft geen prestaties.
+718|%u van %u ontgrendeld, %u van %u punten
+
+719|Typ je gebruikersnaam...
+720|Typ je wachtwoord...
+721|Alle instellingen resetten...
+722|Alle instellingen resetten?
+723|Zet alle instellingen terug naar de standaardwaarden. De gamemap blijft behouden. Vraagt eerst om bevestiging.
+724|Alle instellingen zijn gereset.
+725|Alle instellingen gaan terug naar de standaardwaarden, ook die van elke game.
+726|De gamemap, opgeslagen games en de RetroAchievements-login blijven behouden.
+727|Volgorde
+728|Ontgrendeld eerst
+729|Vergrendeld eerst
+730|Meeste punten eerst
+731|Minste punten eerst
+732|Volgorde van de game
+733|Y: volgorde wijzigen
+734|Alleen softcore
+735|WiiUStation ondersteunt alleen softcore-prestaties: de hardcoremodus is niet beschikbaar.
+736|Savestates en cheats blijven werken, en je prestaties tellen als softcore.
+737|Meeste voortgang eerst
+738|Op naam
+739|Je voortgang kon niet worden geladen.
+740|%u van %u prestaties
+741|Nog geen PlayStation-games met prestaties.
+742|De prestaties konden niet worden geladen.
+743|Alle games...
+744|Alle games in je gamemap.
+745|Bekijk, kopieer en wis de saves op je geheugenkaarten.
+746|Je screenshots.
+747|Taal, beeld, geluid, besturing en meer.
+748|Wie WiiUStation heeft gemaakt en welke projecten het gebruikt.
+749|Sluit WiiUStation en gaat terug naar het Wii U-menu.
+750|Links / Rechts: categorieën   Omhoog / Omlaag: items
+751|De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu.

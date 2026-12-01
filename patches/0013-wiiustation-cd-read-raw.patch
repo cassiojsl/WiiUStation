@@ -1,0 +1,21 @@
+diff --git a/libpcsxcore/cdriso.c b/libpcsxcore/cdriso.c
+index b1cd9072..91fa0b4f 100644
+--- a/libpcsxcore/cdriso.c
++++ b/libpcsxcore/cdriso.c
+@@ -1947,3 +1947,16 @@ clear_return:
+ 		memset(buffer, 0, CD_FRAMESIZE_RAW);
+ 	return ret_clear;
+ }
++
++// WiiUStation: one raw sector (2352 bytes) of the loaded image by LBA (cue/bin, iso, chd), for the RetroAchievements hash
++extern void wiiustation_cd_lock(int on);   /* cdrom-async.c: the read-ahead thread reads the same file */
++int wiiustation_cd_read_raw(int lba, unsigned char *buf)
++{
++	int ret;
++	if (!cdHandle && !chd_img)
++		return -1;
++	wiiustation_cd_lock(1);
++	ret = cdimg_read_func(cdHandle, 0, buf, lba);
++	wiiustation_cd_lock(0);
++	return ret;
++}

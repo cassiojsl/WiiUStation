@@ -24,6 +24,10 @@
 
 #include "platform.h"
 
+/* After "Close" in the HOME Menu the system has already taken the screen away: a frame presented then never
+ * returns, and the Wii U Menu waits for this app forever.  So nothing is presented once the app must quit. */
+#define SDL_RenderPresent(r) do { if (!wiiu_quit) SDL_RenderPresent(r); } while (0)
+
 /* ------------------------------------------------------------------------ */
 /* drawing helpers                                                          */
 /* ------------------------------------------------------------------------ */
@@ -411,6 +415,69 @@ static void bg_bar(float cx, float cy, float len, float w, float a, SDL_Color c)
 	        cx + dx - nx, cy + dy - ny, cx - dx - nx, cy - dy - ny, c);
 }
 
+/* the menu background animations (only in the menu, never in a game) */
+static void draw_anim(float tf)
+{
+	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
+	if (cfg.bg_anim == 1) {                 /* waves, like the PS3's: smooth ribbons with a soft top edge */
+		enum { STEP = 8, COLS = 1280 / STEP + 1 };
+		static SDL_Vertex vt[COLS * 3];
+		static int ix[(COLS - 1) * 12];
+		static int ixInit;
+		if (!ixInit) {
+			int k = 0;
+			for (int c = 0; c < COLS - 1; c++) {
+				int a0 = c * 3, b0 = (c + 1) * 3;
+				int q[12] = { a0, b0, a0 + 1, b0, b0 + 1, a0 + 1, a0 + 1, b0 + 1, a0 + 2, b0 + 1, b0 + 2, a0 + 2 };
+				for (int j = 0; j < 12; j++) ix[k++] = q[j];
+			}
+			ixInit = 1;
+		}
+		for (int layer = 0; layer < 3; layer++) {
+			float base = 250 + layer * 85, amp = 46 - layer * 8, speed = 0.6f + layer * 0.25f;
+			SDL_Color c = th(60 + layer * 20, 130 + layer * 20, 230);
+			Uint8 aTop = (Uint8)(52 - layer * 10), aLow = (Uint8)(26 - layer * 5);
+			for (int i = 0; i < COLS; i++) {
+				float x = (float)(i * STEP);
+				float y = base + sinf(x * 0.008f + tf * speed + layer * 1.7f) * amp
+				               + sinf(x * 0.021f - tf * speed * 1.3f) * (amp * 0.18f);
+				SDL_Vertex *p = &vt[i * 3];
+				p[0].position.x = x; p[0].position.y = y - 14; p[0].color = (SDL_Color){ c.r, c.g, c.b, 0 };
+				p[1].position.x = x; p[1].position.y = y;      p[1].color = (SDL_Color){ c.r, c.g, c.b, aTop };
+				p[2].position.x = x; p[2].position.y = 720;    p[2].color = (SDL_Color){ c.r, c.g, c.b, aLow };
+				p[0].tex_coord.x = p[0].tex_coord.y = p[1].tex_coord.x = p[1].tex_coord.y = p[2].tex_coord.x = p[2].tex_coord.y = 0;
+			}
+			SDL_RenderGeometry(R, NULL, vt, COLS * 3, ix, (COLS - 1) * 12);
+		}
+	} else if (cfg.bg_anim == 2) {          /* snow, like the old ZSNES menu: lots of tiny dots, mostly faint, falling slowly */
+		enum { NS = 560 };
+		static SDL_Rect cls[3][NS];
+		int cn[3] = { 0, 0, 0 };
+		/* the wind: a steady breeze from the right with gusts that come and go; this is how far it has carried
+		 * a flake by now (the integral of its speed), the near (faster) flakes are carried further */
+		const float drift = -(18.0f * tf + 60.0f * (1.0f - cosf(tf * 0.31f)) + 22.0f * (1.0f - cosf(tf * 0.83f)));   /* to the left */
+		for (int i = 0; i < NS; i++) {
+			unsigned h = (unsigned)i * 2654435761u;
+			h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+			int k = (h >> 24) % 10;                              /* 6 faint, 3 medium, 1 bright */
+			int c = k < 6 ? 0 : k < 9 ? 1 : 2;
+			float speed = 10 + (float)((h >> 8) % 30);           /* slow: 10..40 px/s */
+			float x = fmodf((float)(h % 1280) + drift * (speed / 40.0f) + 5.0f * sinf(tf * 0.4f + (float)((h >> 4) % 628) * 0.01f), 1290.0f);
+			if (x < 0) x += 1290.0f;                             /* the wind blows to the left: wrap around */
+			x -= 5;
+			float y = fmodf((float)((h >> 12) % 720) + tf * speed, 730) - 5;
+			int s = c == 2 ? 3 : 2;
+			SDL_Rect r = { (int)x, (int)y, s, s };
+			cls[c][cn[c]++] = r;
+		}
+		static const Uint8 al[3] = { 95, 155, 235 };
+		for (int c = 0; c < 3; c++) {
+			SDL_SetRenderDrawColor(R, 205, 210, 245, al[c]);     /* cool light grey-lavender */
+			SDL_RenderFillRects(R, cls[c], cn[c]);
+		}
+	}
+}
+
 static void draw_background(void)
 {
 	uint32_t t = SDL_GetTicks();
@@ -437,7 +504,7 @@ static void draw_background(void)
 	static const SDL_Color tint[4] = {
 		{ 150, 240, 205, 0 }, { 255, 170, 170, 0 }, { 175, 205, 255, 0 }, { 255, 175, 240, 0 }
 	};
-	const int N = 26;
+	const int N = (ingame || cfg.bg_anim != 0) ? 0 : 26;   /* the shapes are one of the animations, menu only */
 	for (int i = 0; i < N; i++) {
 		unsigned h = (unsigned)i * 2654435761u;
 		float sz = 26 + (h >> 8) % 56;                  /* 26..81 px */
@@ -464,6 +531,7 @@ static void draw_background(void)
 	}
 	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
 	if (bgNI) SDL_RenderGeometry(R, NULL, bgV, bgNV, bgIdx, bgNI);
+	if (!ingame && cfg.bg_anim != 0 && cfg.bg_anim != 5) draw_anim(tf);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -605,6 +673,31 @@ static void status(const char *m)
 /* Returns 1 when the on-screen Back button was tapped. */
 static SDL_Texture *logoTex;
 static int logoW, logoH;
+static int logoTheme = -1;          /* the theme the logo texture was made for */
+
+/* the logo's blues become the theme's colours (th() maps blues to the chosen hue) */
+static SDL_Texture *make_logo(void)
+{
+	SDL_Surface *s = IMG_Load("fs:/vol/content/logo.png");
+	if (!s) return NULL;
+	SDL_Surface *c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ABGR8888, 0);
+	SDL_FreeSurface(s);
+	if (!c) return NULL;
+	if (SDL_LockSurface(c) == 0) {
+		uint8_t *px = (uint8_t *)c->pixels;
+		for (int y = 0; y < c->h; y++) {
+			uint8_t *row = px + y * c->pitch;
+			for (int x = 0; x < c->w; x++, row += 4) {
+				if (!row[3]) continue;
+			}
+		}
+		SDL_UnlockSurface(c);
+	}
+	logoW = c->w; logoH = c->h;
+	SDL_Texture *t = SDL_CreateTextureFromSurface(R, c);
+	SDL_FreeSurface(c);
+	return t;
+}
 
 static int draw_header(const char *title, int showBack)
 {
@@ -619,13 +712,10 @@ static int draw_header(const char *title, int showBack)
 		poly(tri, 3, WHITE, 255);
 		text(fontItem, BACK_X + 52, BACK_Y + BACK_H / 2, "Back", WHITE, 0);
 	} else {
-		if (!logoTex) {
-			SDL_Surface *s = IMG_Load("fs:/vol/content/logo.png");
-			if (s) {
-				logoTex = SDL_CreateTextureFromSurface(R, s);
-				logoW = s->w; logoH = s->h;
-				SDL_FreeSurface(s);
-			}
+		if (!logoTex || logoTheme != cfg.theme) {      /* made again when the colour theme changes */
+			if (logoTex) SDL_DestroyTexture(logoTex);
+			logoTex = make_logo();
+			logoTheme = cfg.theme;
 		}
 		if (logoTex) {
 			int h = 80, w = logoW * h / logoH;
@@ -926,6 +1016,7 @@ static void draw_pointers(void)
 
 static void present(void)
 {
+	ra_poll();                         /* RetroAchievements: answers from the network */
 	draw_pointers();
 	uint32_t dt = SDL_GetTicks() - fadeStart;
 	if (dt < 220) {
@@ -1175,6 +1266,8 @@ static int list_run(list_t *L, const char **labels, const char **values, int cou
 
 /* On-screen keyboard (Wii U system keyboard through SDL text input).
  * Returns 1 with the text in out; an empty result clears the filter. */
+static int textMask;                 /* 1: the typed text is shown as dots (a password) */
+static const char *textHint;         /* what the empty box says (NULL: "Type a name...") */
 static int text_prompt(const char *title, const char *initial, char *out, size_t n)
 {
 	char buf[128];
@@ -1189,12 +1282,24 @@ static int text_prompt(const char *title, const char *initial, char *out, size_t
 		draw_header(title, 0);
 		SDL_Color card = th(14, 18, 40);
 		rrect(240, 280, 800, 120, 22, card, 240);
-		text(fontItem, 640, 340, buf[0] ? buf : "Type a name...", buf[0] ? WHITE : DIM, 1);
+		char shown[128];
+		if (textMask) { size_t k = strlen(buf); if (k > 100) k = 100; memset(shown, '*', k); shown[k] = 0; }
+		else snprintf(shown, sizeof(shown), "%s", buf);
+		text(fontItem, 640, 340, buf[0] ? shown : (textHint ? textHint : "Type a name..."), buf[0] ? WHITE : DIM, 1);
 		draw_footer("Use the keyboard on the GamePad");
 		present();
 		frames++;
 		if (st > 0) { snprintf(out, n, "%s", buf); video_text_end(); return 1; }
-		if (st < 0 || (b & WIIU_BTN_B) || wiiu_quit || (frames > 20 && !video_text_active())) {
+		/* while the keyboard is on screen its buttons are its own (B deletes a letter).  Once it is closed (its
+		 * Cancel button): A or a tap on the box opens it again, B goes back. */
+		int kbClosed = frames > 20 && !video_text_shown();
+		if (kbClosed && ((b & WIIU_BTN_A) || tap_in(240, 280, 800, 120))) {
+			video_text_end();
+			video_text_begin();
+			frames = 0;
+			continue;
+		}
+		if (st < 0 || wiiu_quit || (kbClosed && (b & WIIU_BTN_B))) {
 			video_text_end();
 			snprintf(out, n, "%s", buf);
 			return buf[0] != 0 || initial[0] != 0;
@@ -2367,30 +2472,34 @@ static void update_screen(void);
 static int quitAfterUpdate;
 static void all_covers(void);
 static void bios_screen(void);
+static void retro_screen(void);
 static int pick_games_folder(void);
 static int pick_usb_folder(void);
 static int pick_games_setup(void);
+static int ask_reset(void);
+static int softcore_notice(void);
 static int gamesChecked;
 static void text_screen(const char *title, const char *src, const char *emptyMsg);
 
 static void settings(void)
 {
 	if (!usbfs_mounted()) usbfs_mount();       /* a drive connected after the start */
-	enum { S_SCOPE, S_LANG, S_THEME, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
-	       S_ASPECT, S_FILTER, S_BEZEL, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER,
-	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV, S_UPDATE, S_COUNT };
+	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
+	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_AIMX, S_AIMY,
+	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV, S_RETRO, S_RESET, S_UPDATE, S_COUNT };
 	static const char *allLabels[S_COUNT] = {
-		"Settings for", "Language", "Theme colour", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
+		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
 		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen",
-		"Picture", "Border", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
-		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Button mapping...", "Hotkeys...", "Vibration",
-		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...", "Check for updates"
+		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
+		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
+		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...", "RetroAchievements...", "Reset all settings...", "Check for updates"
 	};
 	/* shown in the footer for the selected option */
 	static const char *allHelp[S_COUNT] = {
 		"Choose whether changes apply to all games or only to this one.",
 		"The language of WiiUStation. System follows the Wii U's language.",
 		"The colour of the menu.",
+		"The moving background of the menu: shapes, waves, snow or off. Menu only.",
 		"Sounds when you move and choose in the menu, and their style.",
 		"Soft, quiet background music in the menus. Off by default.",
 		"Opens the last game right away when WiiUStation starts.",
@@ -2402,7 +2511,7 @@ static void settings(void)
 		"Downloads the cover of every game in the games folder now.",
 		"Saves where you stop when leaving a game and offers to continue there.",
 		"Lightrec is much faster. Interpreter only for games that misbehave.",
-		"Skips drawing some frames when the game can't keep full speed.",
+		"Auto skips frames only when the game is too slow. Skip 1-5 always skips that many frames after each one drawn: faster, but choppier.",
 		"How fast forward is turned on: holding R3, pressing R3, or holding ZL+ZR.",
 		"How many times faster the game runs while fast forwarding.",
 		"Shows the frames per second in a corner.",
@@ -2411,6 +2520,8 @@ static void settings(void)
 		"The shape and size of the picture: 4:3, Auto zoom, stretch or whole multiples.",
 		"Smooth softens the pixels, Pixel keeps them square, Sharp smooth is a mix.",
 		"What fills the sides of the screen: a blurred copy of the game, a frame or your own image.",
+		"Colour of the background behind the picture (Solid frame).",
+		"Solid: one colour. Gradient: fades from that colour to a darker shade at the bottom.",
 		"Shows the game in 16:9 using its widescreen cheat, when it has one.",
 		"Dark lines between the rows, like an old TV.",
 		"The colour pattern of a CRT TV's screen.",
@@ -2425,6 +2536,8 @@ static void settings(void)
 		"Up to 5 players, for games that support the Multitap.",
 		"With the GamePad on, it is player 1. Choose the Wii controllers to make the Pro Controller or Wii Remote player 1.",
 		"Point the Wii Remote at the screen to use the menu. It needs a sensor bar: the GamePad's or the TV's.",
+		"Moves the Wii Remote's aim sideways if the shots land to the left or right of where you point.",
+		"Moves the Wii Remote's aim up or down if the shots land above or below where you point.",
 		"Change which Wii U button does what.",
 		"Quick actions while playing: hold a button and press another.",
 		"Vibration of the GamePad and Pro Controller.",
@@ -2434,13 +2547,15 @@ static void settings(void)
 		"Shows the PlayStation logo when a game starts (needs a real BIOS).",
 		"Applies the fixes that some known games need.",
 		"More options: threads, speed, sound, compatibility and GPU fixes.",
+		"Log in to RetroAchievements to earn achievements in your games.",
+		"Puts every setting back to its default. The games folder is kept. Asks first.",
 		"Looks for a new version of WiiUStation on GitHub.",
 	};
 	const char *labels[S_COUNT], *values[S_COUNT];
 	int map[S_COUNT];
 	list_t L = { 0, 0 };
 	int picMode = 0;                  /* the picture options over the game */
-	char scopeStr[96], gd[80], gdu[80], ffs[8], dzs[8];
+	char scopeStr[96], gd[80], gdu[80], ffs[8], dzs[8], aimxs[8], aimys[8];
 	transition();
 
 	for (;;) {
@@ -2450,16 +2565,18 @@ static void settings(void)
 			/* the USB options only exist while a USB drive is there */
 			if (i == S_SRC && !usbfs_mounted()) continue;
 			if (i == S_GAMES && src_effective() == 1) continue;
+			if ((i == S_BGCOLOR || i == S_BGGRAD) && cfg.bezel != BEZEL_SHADOW) continue;   /* only for Solid frame */
+			if (i == S_FFWD || i == S_FFSPEED) continue;   /* fast forward was removed */
 			if (i == S_GAMESUSB && src_effective() == 0) continue;
 			/* in a game: only what is about the game ("Settings for", then
 			 * everything from the CPU core down) */
 			if (loaded && i > S_SCOPE && i < S_CORE) continue;
 			/* about the emulator, not the game: only in the home screen's Settings */
-			if (loaded && (i == S_BIOSCHECK || i == S_AUTOFIX || i == S_UPDATE)) continue;
+			if (loaded && (i == S_BIOSCHECK || i == S_AUTOFIX || i == S_UPDATE || i == S_RETRO || i == S_RESET)) continue;
 			/* app-wide options are hidden while editing one game's settings */
-			if (game && (i == S_GAMES || i == S_SRC || i == S_GAMESUSB || i == S_VIEW || i == S_COVERS || i == S_RESUME ||
+			if (game && (i == S_GAMES || i == S_SRC || i == S_GAMESUSB || i == S_VIEW || i == S_COVERS || i == S_RESUME || i == S_BGANIM ||
 			             i == S_FFWD || i == S_LANG || i == S_HOTKEYS || i == S_SFX || i == S_MUSIC || i == S_UPDATE ||
-			             i == S_AUTOSTART || i == S_ALLCOVERS || i == S_AUTOFIX || i == S_POINTER)) continue;
+			             i == S_AUTOSTART || i == S_ALLCOVERS || i == S_AUTOFIX || i == S_POINTER || i == S_RETRO || i == S_RESET)) continue;
 			map[n] = i;
 			labels[n] = allLabels[i];
 			/* with both drives the two folders say which is which; with one, it is just "Games folder" */
@@ -2500,6 +2617,11 @@ static void settings(void)
 			case S_VIEW:   values[k] = view_name(cfg.view); break;
 			case S_COVERS: values[k] = cfg.cover3d ? "3D box" : "2D"; break;
 			case S_LANG:   values[k] = lang_name(cfg.lang); break;
+			case S_BGANIM: {
+				static const char *an[6] = { "Shapes", "Waves", "Snow", "Off (unused)", "Off (unused)", "Off" };
+				values[k] = an[cfg.bg_anim >= 0 && cfg.bg_anim < 6 ? cfg.bg_anim : 0];
+				break;
+			}
 			case S_THEME: {
 				static const char *tn[THEME_COUNT] = { "Blue", "Purple", "Pink", "Red", "Orange", "Gold", "Green", "Teal", "Graphite" };
 				values[k] = tn[cfg.theme >= 0 && cfg.theme < THEME_COUNT ? cfg.theme : 0];
@@ -2514,13 +2636,15 @@ static void settings(void)
 			case S_AUTOSTART: values[k] = cfg.autostart ? "On" : "Off"; break;
 			case S_AUTOFIX: values[k] = cfg.autofix ? "On" : "Off"; break;
 			case S_UPDATE: values[k] = app_version(); break;
+			case S_RETRO:  values[k] = ra_logged_in() ? ra_user() : "Off"; break;
 			case S_RESUME: values[k] = cfg.resume ? "Ask" : "Off"; break;
 			case S_CORE:   values[k] = cfg.dynarec ? "Lightrec" : "Interpreter"; break;
-			case S_SKIP:   values[k] = cfg.frameskip ? "Auto" : "Off"; break;
+			case S_SKIP: { static const char *const sk[7] = { "Off", "Auto", "Skip 1 frame", "Skip 2 frames", "Skip 3 frames", "Skip 4 frames", "Skip 5 frames" };
+			               values[k] = sk[cfg.frameskip < 0 || cfg.frameskip > 6 ? 0 : cfg.frameskip]; break; }
 			case S_FFWD:   values[k] = cfg.ffwd == 0 ? "Off" : cfg.ffwd == 1 ? "Hold R3" :
 			                           cfg.ffwd == 2 ? "Press R3 (toggle)" : "Hold ZL+ZR"; break;
 			case S_FFSPEED: snprintf(ffs, sizeof(ffs), "%dx", cfg.ffspeed); values[k] = ffs; break;
-			case S_VSYNC:  values[k] = cfg.vsync ? "On" : "Off"; break;
+			case S_VSYNC:  values[k] = cfg.vsync == 0 ? "Off" : cfg.vsync == 1 ? "Auto" : "Always"; break;
 			case S_FPS:    values[k] = cfg.show_fps == 2 ? "Detailed" : cfg.show_fps ? "On" : "Off"; break;
 			case S_AUDIO:  values[k] = cfg.audio ? "On" : "Off"; break;
 			case S_ASPECT: values[k] = cfg.aspect == WIIU_ASPECT_4_3 ? "4:3" :
@@ -2539,6 +2663,11 @@ static void settings(void)
 				break;
 			}
 			case S_BEZEL:  values[k] = bezel_name(cfg.bezel); break;
+			case S_BGGRAD: values[k] = cfg.bezel_grad ? "Gradient" : "Solid"; break;
+			case S_BGCOLOR: { static const char *const bgn[25] = { "Dark grey", "Black", "Navy", "Light grey", "Medium blue", "Mid grey", "Off-white", "Soft green", "Auto (theme)",
+			                  "Deep purple", "Wine", "Brown", "Teal", "Olive", "Pink", "Sand", "Sky blue",
+			                  "Cream", "Light pink", "Mint", "Lavender", "Peach", "Light yellow", "Silver", "White" };
+			                  values[k] = bgn[cfg.bezel_bg % 25]; break; }
 			case S_SCAN:   values[k] = cfg.scanlines ? "On" : "Off"; break;
 			case S_CRT:    values[k] = cfg.crt ? "On" : "Off"; break;
 			case S_DITHER: values[k] = cfg.dithering == 0 ? "Off" : cfg.dithering == 1 ? "On" : "Force"; break;
@@ -2546,6 +2675,8 @@ static void settings(void)
 			case S_PAD:    values[k] = pad_type_name(cfg.analog); break;
 			case S_PAD2:   values[k] = pad_type_name(cfg.analog2); break;
 			case S_WIDE:   values[k] = cfg.widescreen ? "On" : "Off"; break;
+			case S_AIMX: snprintf(aimxs, sizeof(aimxs), "%+d", cfg.aimx); values[k] = aimxs; break;
+			case S_AIMY: snprintf(aimys, sizeof(aimys), "%+d", cfg.aimy); values[k] = aimys; break;
 			case S_GYRO:   values[k] = cfg.gyroaim ? "On" : "Off"; break;
 			case S_DEADZONE: snprintf(dzs, sizeof(dzs), "%d%%", cfg.deadzone * 5); values[k] = dzs; break;
 			case S_MTAP:   values[k] = cfg.multitap ? "On" : "Off"; break;
@@ -2566,7 +2697,7 @@ static void settings(void)
 		/* the picture options of a running game: A (or a tap) on one opens
 		 * them over the game itself, full screen, so every change is seen as
 		 * it happens; B goes back to the list */
-#define IS_PIC(r) ((r) == S_ASPECT || (r) == S_FILTER || (r) == S_BEZEL || (r) == S_WIDE || \
+#define IS_PIC(r) ((r) == S_ASPECT || (r) == S_FILTER || (r) == S_BEZEL || (r) == S_BGCOLOR || (r) == S_BGGRAD || (r) == S_WIDE || \
                    (r) == S_SCAN || (r) == S_CRT || (r) == S_FX || (r) == S_DITHER)
 		if (picMode && !(loaded && n && IS_PIC(map[L.sel]))) picMode = 0;
 		if (b & (WIIU_BTN_UP | WIIU_BTN_DOWN)) {
@@ -2649,13 +2780,15 @@ static void settings(void)
 		case S_GAMES: pick_games_folder(); transition(); break;
 		case S_GAMESUSB: pick_usb_folder(); transition(); break;
 		case S_VIEW:   cfg.view = view_next(cfg.view, dir); break;
-		case S_VSYNC:  cfg.vsync = !cfg.vsync; break;
+		case S_VSYNC:  cfg.vsync = (cfg.vsync + 3 + dir) % 3; break;
 		case S_COVERS:
 			cfg.cover3d = !cfg.cover3d;
 			covers_flush();
 			if (cfg.cover3d) status("3D boxes are downloaded as you browse. Without one, the 2D cover is shown.");
 			break;
 		case S_RESUME: cfg.resume = !cfg.resume; break;
+		case S_BGCOLOR: cfg.bezel_bg = (cfg.bezel_bg + 25 + dir) % 25; break;
+		case S_BGGRAD: cfg.bezel_grad = !cfg.bezel_grad; break;
 		case S_BEZEL:
 			cfg.bezel = bezel_next(cfg.bezel, dir);
 			if (cfg.bezel == BEZEL_CUSTOM)
@@ -2670,7 +2803,7 @@ static void settings(void)
 				status("Applies the next time a game is loaded.");
 			}
 			break;
-		case S_SKIP:    cfg.frameskip = !cfg.frameskip; break;
+		case S_SKIP:    cfg.frameskip = (cfg.frameskip + 7 + dir) % 7; break;
 		case S_FFWD:    cfg.ffwd = (cfg.ffwd + 4 + dir) % 4; break;
 		case S_FFSPEED: cfg.ffspeed = 2 + (cfg.ffspeed - 2 + 3 + dir) % 3; break;
 		case S_FPS:     cfg.show_fps = (cfg.show_fps + 3 + dir) % 3; break;
@@ -2721,6 +2854,8 @@ static void settings(void)
 			cfg.gyroaim = !cfg.gyroaim;
 			if (cfg.gyroaim) status("GunCon / Justifier: turn the GamePad to aim, L re-centres, ZR shoots.");
 			break;
+		case S_AIMX: cfg.aimx += dir; if (cfg.aimx > 15) cfg.aimx = -15; if (cfg.aimx < -15) cfg.aimx = 15; break;
+		case S_AIMY: cfg.aimy += dir; if (cfg.aimy > 15) cfg.aimy = -15; if (cfg.aimy < -15) cfg.aimy = 15; break;
 		case S_DEADZONE: cfg.deadzone = (cfg.deadzone + 7 + dir) % 7; break;
 		case S_MTAP:   cfg.multitap = !cfg.multitap;
 		               status(cfg.multitap ? "Players 1-4 on port 1, player 5 on port 2. Applies on resume."
@@ -2735,6 +2870,7 @@ static void settings(void)
 		case S_CONTROLS: controls(); transition(); break;
 		case S_HOTKEYS:  hotkeys(); transition(); break;
 		case S_THEME:    cfg.theme = (cfg.theme + THEME_COUNT + dir) % THEME_COUNT; break;
+		case S_BGANIM:   do cfg.bg_anim = (cfg.bg_anim + 6 + dir) % 6; while (cfg.bg_anim == 3 || cfg.bg_anim == 4); break;   /* 3 (neon grid) and 4 were removed */
 		case S_SFX:      cfg.menusfx = (cfg.menusfx + 7 + dir) % 7; sfx_play(SFX_OK); break;
 		case S_MUSIC:    cfg.menumusic = !cfg.menumusic; audio_music(cfg.menumusic && !emu_game_loaded()); break;
 		case S_AUTOSTART:
@@ -2755,6 +2891,16 @@ static void settings(void)
 		case S_BIOS:   cfg.bios_hle = !cfg.bios_hle; status("Applies the next time a game is loaded."); break;
 		case S_LOGO:   cfg.bootlogo = !cfg.bootlogo; break;
 		case S_ADV:    advanced(); transition(); break;
+		case S_RETRO:  retro_screen(); transition(); break;
+		case S_RESET:
+			if (ask_reset()) {
+				settings_reset_all();
+				video_lang_changed();
+				audio_music(cfg.menumusic && !emu_game_loaded());
+				status("All settings were reset.");
+			}
+			transition();
+			break;
 		}
 	}
 }
@@ -2873,11 +3019,13 @@ static void credits(void)
 		"FreeType, HarfBuzz, libpng, libjpeg-turbo, libwebp, zlib",
 		"libfat (FAT32)  -  Michael \"Chishm\" Chisholm, Sven Peter, devkitPro",
 		"libcurl  -  Daniel Stenberg and contributors",
+		"rcheevos (RetroAchievements)  -  RetroAchievements.org (MIT)",
 		"Mbed TLS  -  Trusted Firmware / Arm",
 		"Mozilla CA certificate store (certifi)",
 		"",
 		"#Content",
 		"Game covers  -  xlenore/psx-covers",
+		"Game bezels  -  The Bezel Project (bezelproject-PSX)",
 		"Game details  -  libretro-database / PSX Data Center (CC BY-SA 4.0)",
 		"",
 		"#Licence",
@@ -2936,7 +3084,7 @@ static void loading_screen(const char *path)
 	char nm[80];
 	covers_detect_id(path, id);
 	pretty_name(name, nm, sizeof(nm));
-	const uint32_t T0 = SDL_GetTicks(), LEN = 450;
+	const uint32_t T0 = SDL_GetTicks(), LEN = 700;
 	for (int last = 0; last < 2;) {
 		uint32_t now = SDL_GetTicks() - T0;
 		float p = now >= LEN ? 1.0f : (float)now / LEN;
@@ -2956,6 +3104,40 @@ static void loading_screen(const char *path)
 		/* the cover grows from 70% with a fade */
 		int sz = (int)(300 * (0.7f + 0.3f * e));
 		cover_or_disc(id, 640 - sz / 2, 300 - sz / 2, sz);
+		/* a light sweep across the cover, once */
+		if (p > 0.15f && p < 0.85f) {
+			float s = (p - 0.15f) / 0.7f;
+			SDL_Rect clip = { 640 - sz / 2, 300 - sz / 2, sz, sz };
+			SDL_RenderSetClipRect(R, &clip);
+			float x = 640 - sz / 2 + s * (sz * 2.2f) - sz * 0.6f;
+			SDL_Color w = th(200, 230, 255);
+			SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_ADD);
+			for (int k = -40; k <= 40; k++) {
+				int xx = (int)(x + k * 0.6f);
+				fill(xx, 300 - sz / 2, 2, sz, w, (uint8_t)(80 * (1 - fabsf(k) / 40.0f)));
+			}
+			SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
+			SDL_RenderSetClipRect(R, NULL);
+		}
+		/* a ring of light from the cover, growing and fading */
+		if (p > 0.05f && p < 1) {
+			float r = sz * 0.5f + (sz * 0.9f) * p;
+			float a = 1 - p;
+			SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
+			ring(640, 300, r, 3 + 6 * (1 - p), th((int)(60 * a), (int)(140 * a), (int)(255 * a)));
+		}
+		/* sparks from the edge of the cover, flying out and fading */
+		if (p > 0.1f && p < 1) {
+			float q2 = (p - 0.1f) / 0.9f;
+			for (int i = 0; i < 24; i++) {
+				unsigned h = (unsigned)i * 2654435761u;
+				float ang = (h % 3600) / 3600.0f * 6.2831853f;
+				float dist = sz * 0.5f + (80 + (h >> 8) % 120) * q2;
+				int sx = (int)(640 + cosf(ang) * dist), sy = (int)(300 + sinf(ang) * dist);
+				SDL_Color sc = th(160 + (h >> 4) % 60, 210 + (h >> 6) % 40, 255);
+				fill(sx, sy, 4, 4, sc, (uint8_t)(255 * (1 - q2)));
+			}
+		}
 		if (p < 1) fill(640 - sz / 2 - 2, 300 - sz / 2 - 2, sz + 4, sz + 4, th(4, 8, 30), (uint8_t)(255 * (1 - e)));
 		/* the name and the spinner a moment later */
 		float q = p < 0.4f ? 0 : (p - 0.4f) / 0.6f;
@@ -3064,6 +3246,56 @@ static void bios_screen(void)
 		draw_footer("Put BIOS files (e.g. scph5501.bin) in WiiUStation/bios.");
 		present();
 		if (back || (b & (WIIU_BTN_B | WIIU_BTN_A)) || wiiu_quit) return;
+	}
+}
+
+/* ------------------------------------------------------------------------ */
+/* RetroAchievements                                                        */
+/* ------------------------------------------------------------------------ */
+static void retro_screen(void)
+{
+	const char *labels[3], *values[3];
+	char acct[160];
+	list_t L = { 0, 0 };
+	transition();
+	for (;;) {
+		int n = 0, logged = ra_logged_in();
+		if (logged) snprintf(acct, sizeof(acct), "%s  (%u %s)", ra_user(), ra_score(), tr("points"));
+		else if (ra_status()[0] && strcmp(ra_status(), "...") != 0) snprintf(acct, sizeof(acct), "%s", ra_status());
+		else if (!strcmp(ra_status(), "...")) snprintf(acct, sizeof(acct), "%s", tr("Connecting..."));
+		else snprintf(acct, sizeof(acct), "%s", tr("Not logged in"));
+		labels[n] = "Account"; values[n++] = acct;
+		labels[n] = logged ? "Log out" : "Log in..."; values[n++] = NULL;
+		poll_touch();
+		uint32_t b = poll_buttons();
+		if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : n - 1;
+		if (b & WIIU_BTN_DOWN) L.sel = L.sel < n - 1 ? L.sel + 1 : 0;
+		draw_background();
+		int back = draw_header("RetroAchievements", 1);
+		header_sub("RetroAchievements", "Softcore: save states and cheats keep working.", GREY);
+		int t = list_run(&L, labels, values, n, 0, NULL, NULL);
+		draw_footer(NULL);
+		present();
+		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
+		if ((t == 1) || ((b & WIIU_BTN_A) && L.sel == 1)) {
+			if (logged) {
+				ra_logout();
+			} else {
+				char user[64] = "", pass[64] = "";
+				if (!softcore_notice()) continue;          /* B: no login */
+				textHint = "Type your user name...";
+				int gotUser = text_prompt("RetroAchievements user name", "", user, sizeof(user));
+				textHint = NULL;
+				if (!gotUser || !user[0]) continue;
+				textMask = 1;
+				textHint = "Type your password...";
+				int ok = text_prompt("RetroAchievements password", "", pass, sizeof(pass));
+				textMask = 0;
+				textHint = NULL;
+				if (ok && pass[0]) ra_login(user, pass);
+				memset(pass, 0, sizeof(pass));       /* the password is not kept */
+			}
+		}
 	}
 }
 
@@ -3241,27 +3473,33 @@ static void hotkeys(void)
 {
 	enum { NR = HK_COUNT + 1 };
 	const char *labels[NR], *values[NR];
+	int map[NR], n = 0;
 	list_t L = { 0, 0 };
 	transition();
 	for (;;) {
+		n = 0;
 		for (int i = 0; i < HK_COUNT; i++) {
-			labels[i] = hotkey_name(i);
-			values[i] = button_name(cfg.hk[i]);
+			if (i == HK_FFWD) continue;          /* fast forward was removed */
+			map[n] = i;
+			labels[n] = hotkey_name(i);
+			values[n] = button_name(cfg.hk[i]);
+			n++;
 		}
-		labels[HK_COUNT] = "Reset to default";
-		values[HK_COUNT] = NULL;
+		labels[n] = "Reset to default";
+		values[n] = NULL;
+		n++;
 		poll_touch();
 		uint32_t b = poll_buttons();
 		int dir = 0;
-		if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : NR - 1;
-		if (b & WIIU_BTN_DOWN) L.sel = L.sel < NR - 1 ? L.sel + 1 : 0;
+		if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : n - 1;
+		if (b & WIIU_BTN_DOWN) L.sel = L.sel < n - 1 ? L.sel + 1 : 0;
 		if (b & (WIIU_BTN_RIGHT | WIIU_BTN_A)) dir = 1;
 		if (b & WIIU_BTN_LEFT) dir = -1;
 
 		draw_background();
 		int back = draw_header("Hotkeys", 1);
 		int arrow = 0;
-		int t = list_run(&L, labels, values, NR, 1, &arrow, NULL);
+		int t = list_run(&L, labels, values, n, 1, &arrow, NULL);
 		if (t >= 0) dir = 1;
 		if (arrow) dir = arrow;
 		{
@@ -3274,17 +3512,17 @@ static void hotkeys(void)
 
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
 		if (!dir) continue;
-		if (L.sel == HK_COUNT) {
+		if (L.sel == n - 1) {
 			extern const int default_hotkeys[HK_COUNT];
 			memcpy(cfg.hk, default_hotkeys, sizeof(cfg.hk));
 			status("Default layout restored.");
 			continue;
 		}
 		/* -1 (none) .. 15 */
-		int v = cfg.hk[L.sel] + dir;
+		int v = cfg.hk[map[L.sel]] + dir;
 		if (v < -1) v = 15;
 		if (v > 15) v = -1;
-		cfg.hk[L.sel] = v;
+		cfg.hk[map[L.sel]] = v;
 	}
 }
 
@@ -4266,7 +4504,7 @@ static void gallery(void)
 /* home screen                                                              */
 /* ------------------------------------------------------------------------ */
 enum { H_RESUME, H_SAVE, H_LOAD, H_CHEATS, H_SHOT, H_RESET, H_DISC, H_RECENT,
-       H_GAMES, H_SETTINGS, H_CREDITS, H_EXIT, H_GALLERY, H_CARDS, H_PICKDIR };
+       H_GAMES, H_SETTINGS, H_CREDITS, H_EXIT, H_GALLERY, H_CARDS, H_PICKDIR, H_ACH };
 typedef struct { SDL_Rect r; int kind, arg; } hitem_t;
 
 static void icon(int kind, float cx, float cy, float s, SDL_Color c)
@@ -4446,6 +4684,357 @@ static int slot_picker(int save)
 /* ------------------------------------------------------------------------ */
 /* cheats                                                                   */
 /* ------------------------------------------------------------------------ */
+/* Lazy icons: at most one picture is read from the card per frame, and only for the rows on screen; a file
+ * that is not there yet (still downloading) is looked for again a second later. */
+static void lazy_icon(SDL_Texture **ic, uint32_t *tried, const int *ord, int first, int count, int n,
+                      const char *(*path)(const void *list, int k), const void *list)
+{
+	uint32_t now = SDL_GetTicks();
+	for (int i = first < 0 ? 0 : first; i < first + count && i < n; i++) {
+		int k = ord[i];
+		const char *p = path(list, k);
+		if (ic[k] || !p || !p[0] || (tried[k] && now - tried[k] < 1000)) continue;
+		tried[k] = now ? now : 1;
+		SDL_Surface *sf = IMG_Load(p);
+		if (sf) { ic[k] = SDL_CreateTextureFromSurface(R, sf); SDL_FreeSurface(sf); }
+		return;                                 /* one per frame */
+	}
+}
+static const char *ach_icon_path(const void *l, int k) { return ((const ra_ach_t *)l)[k].icon; }
+static const char *prog_icon_path(const void *l, int k) { return ((const ra_prog_t *)l)[k].icon; }
+
+/* the achievements of the loaded game (RetroAchievements): big icons, title and description on each row.
+ * Earned ones first; Y changes the order. */
+static int achOrder;                         /* kept while the app runs */
+static const ra_ach_t *achSortList;
+static int ach_cmp(const void *pa, const void *pb)
+{
+	const ra_ach_t *a = &achSortList[*(const int *)pa], *b = &achSortList[*(const int *)pb];
+	int d = 0;
+	switch (achOrder) {
+	case 0: d = b->unlocked - a->unlocked; break;                     /* earned first */
+	case 1: d = a->unlocked - b->unlocked; break;                     /* not earned first */
+	case 2: d = (int)b->points - (int)a->points; break;               /* most points first */
+	case 3: d = (int)a->points - (int)b->points; break;               /* fewest points first */
+	default: break;                                                   /* the game's own order */
+	}
+	if (d) return d;
+	return a->id < b->id ? -1 : a->id > b->id ? 1 : 0;
+}
+
+/* the list itself: a (not freed here), sub = the line under the title */
+static void achievements_view(ra_ach_t *a, int n, const char *sub)
+{
+	static const char *const orderName[5] = { "Unlocked first", "Locked first", "Most points first", "Fewest points first", "Game order" };
+	int *ord = calloc((size_t)(n + 1), sizeof(int));
+	SDL_Texture **ic = calloc((size_t)(n + 1), sizeof(SDL_Texture *));
+	uint32_t *tried = calloc((size_t)(n + 1), sizeof(uint32_t));
+	if (!ord || !ic || !tried) { free(ord); free(ic); free(tried); return; }
+	for (int i = 0; i < n; i++) ord[i] = i;
+	achSortList = a;
+	if (n) qsort(ord, (size_t)n, sizeof(int), ach_cmp);
+
+	enum { AX = 90, AW = 1100, AY = 128, RH = 104, NR = 5, ICON = 84 };
+	int sel = 0;
+	float scroll = 0, target = 0, hy = AY;
+	const int maxFirst = n > NR ? n - NR : 0;
+	transition();
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		if (n) {
+			if (b & WIIU_BTN_UP)   sel = sel > 0 ? sel - 1 : n - 1;
+			if (b & WIIU_BTN_DOWN) sel = sel < n - 1 ? sel + 1 : 0;
+			if (b & WIIU_BTN_L)    sel = sel - NR < 0 ? 0 : sel - NR;
+			if (b & WIIU_BTN_R)    sel = sel + NR > n - 1 ? n - 1 : sel + NR;
+			if (b & WIIU_BTN_Y) {                 /* another order; the same achievement stays selected */
+				int cur = ord[sel];
+				achOrder = (achOrder + 1) % 5;
+				qsort(ord, (size_t)n, sizeof(int), ach_cmp);
+				for (int i = 0; i < n; i++) if (ord[i] == cur) sel = i;
+				sfx_play(SFX_OK);
+			}
+		}
+		/* drag to scroll; otherwise the list glides to keep the selection in view */
+		if (T.down && T.dragging && T.sy >= AY && T.sy < AY + NR * RH) {
+			scroll -= (float)T.dy / RH;
+			target = scroll;
+		} else {
+			if (sel < target) target = (float)sel;
+			if (sel >= target + NR) target = (float)(sel - NR + 1);
+			scroll += (target - scroll) * 0.35f;
+			if (fabsf(target - scroll) < 0.01f) scroll = target;
+		}
+		if (scroll < 0) scroll = target = 0;
+		if (scroll > maxFirst) scroll = target = (float)maxFirst;
+		if (T.tapped && T.ty >= AY && T.ty < AY + NR * RH && T.tx >= AX && T.tx < AX + AW) {
+			int i = (int)(scroll + (T.ty - AY) / (float)RH);
+			if (i >= 0 && i < n) sel = i;
+		}
+		if (n) lazy_icon(ic, tried, ord, (int)scroll, NR + 1, n, ach_icon_path, a);
+
+		draw_background();
+		int back = draw_header("Achievements", 1);
+		if (!n) {
+			text(fontItem, 640, 330, "No achievements for this game.", GREY, 1);
+		} else {
+			header_sub("Achievements", sub, GREY);
+			{   /* the order, top right: "Order: ..." */
+				char o[96];
+				snprintf(o, sizeof(o), "%s: %s", tr("Order"), tr(orderName[achOrder]));
+				text(fontSmall, AX + AW, AY - 22, o, GREY, 2);
+			}
+			SDL_Color panel = th(14, 18, 40), hl = th(0, 110, 190), sep = th(60, 70, 110);
+			rrect(AX - 20, AY - 8, AW + 40, NR * RH + 16, 18, panel, 190);
+			SDL_RenderSetClipRect(R, &(SDL_Rect){ AX - 20, AY - 8, AW + 40, NR * RH + 16 });
+			float ty = AY + (sel - scroll) * RH;
+			hy += (ty - hy) * 0.4f;
+			rrect(AX - 12, (int)hy + 4, AW + 24, RH - 8, 16, hl, 255);
+			int first = (int)scroll;
+			float frac = scroll - first;
+			for (int r = 0; r <= NR && first + r < n; r++) {
+				int i = first + r, k = ord[i], on = i == sel;
+				int y = AY + (int)((r - frac) * RH);
+				if (!on) fill(AX, y + RH - 1, AW, 1, sep, 120);
+				SDL_Rect d = { AX + 8, y + (RH - ICON) / 2, ICON, ICON };
+				if (ic[k]) SDL_RenderCopy(R, ic[k], NULL, &d);
+				else rrect(d.x, d.y, d.w, d.h, 10, sep, 160);           /* still downloading */
+				int tx = AX + 8 + ICON + 22;
+				/* right side: the points, and below "Unlocked" or the progress */
+				char pts[48], st[64] = "";
+				snprintf(pts, sizeof(pts), "%u %s", a[k].points, tr("points"));
+				if (a[k].unlocked && a[k].when > 0) {      /* the date and time it was earned */
+					time_t w = (time_t)a[k].when;
+					struct tm tmv;
+					const int lg = lang_current();
+					if (gmtime_r(&w, &tmv))
+						strftime(st, sizeof(st), lg == LANG_EN ? "%Y-%m-%d %H:%M" : lg == LANG_JA ? "%Y/%m/%d %H:%M" : "%d/%m/%Y %H:%M", &tmv);
+					else snprintf(st, sizeof(st), "%s", tr("Unlocked"));
+				}
+				else if (a[k].unlocked) snprintf(st, sizeof(st), "%s", tr("Unlocked"));
+				else if (a[k].progress[0]) snprintf(st, sizeof(st), "%s", a[k].progress);
+				int right = AX + AW - 12, pw = 0, sw = 0;
+				pw = text(fontItem, right, y + 36, pts, on ? WHITE : PS_BLUE, 2);
+				if (st[0]) sw = text(fontSmall, right, y + 72, st, a[k].unlocked ? PS_YELLOW : GREY, 2);
+				int room = right - (pw > sw ? pw : sw) - 30 - tx;
+				if (room < 160) room = 160;
+				marquee(fontItem, tx, y + 36, room, a[k].title, on ? WHITE : (a[k].unlocked ? WHITE : GREY), 0, on);
+				marquee(fontSmall, tx, y + 72, room, a[k].desc, on ? WHITE : DIM, 0, on);
+			}
+			SDL_RenderSetClipRect(R, NULL);
+			if (n > NR) {
+				int barH = NR * RH, h = barH * NR / n;
+				int y = AY + (int)((barH - h) * scroll / maxFirst);
+				fill(AX + AW + 30, y, 6, h, PS_BLUE, 200);
+			}
+		}
+		draw_footer(n ? "Y: change the order" : NULL);
+		present();
+		if (back || (b & WIIU_BTN_B) || wiiu_quit) break;
+	}
+	for (int i = 0; i < n; i++) if (ic[i]) SDL_DestroyTexture(ic[i]);
+	free(ic); free(ord); free(tried);
+}
+
+/* the running game's achievements (in-game menu) */
+static void achievements_screen(void)
+{
+	ra_ach_t *a = NULL;
+	int n = ra_achievements(&a);
+	unsigned un, tot, pu, pt;
+	ra_game_summary(&un, &tot, &pu, &pt);
+	char cnt[120], sub[256];
+	snprintf(cnt, sizeof(cnt), tr("%u of %u unlocked, %u of %u points"), un, tot, pu, pt);
+	snprintf(sub, sizeof(sub), "%s  -  %s", ra_game_title(), cnt);
+	achievements_view(a, n, sub);
+	free(a);
+}
+
+/* one game's achievements from the home screen's list (asked to the site; a moment to load) */
+static void ra_game_ach_screen(const ra_prog_t *g)
+{
+	ra_game_ach_fetch(g->id);
+	transition();
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		ra_poll();
+		int st = ra_game_ach_state();
+		if (st == 2) break;
+		draw_background();
+		int back = draw_header("Achievements", 1);
+		header_sub("Achievements", g->title, GREY);
+		if (st == 1) {
+			text(fontItem, 640, 330, "Loading...", GREY, 1);
+			spinner(640, 420, 26, PS_BLUE);
+		} else {
+			text(fontItem, 640, 330, "Could not load the achievements.", GREY, 1);
+		}
+		draw_footer(NULL);
+		present();
+		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
+	}
+	ra_ach_t *a = NULL;
+	int n = ra_game_ach_get(&a);
+	unsigned un = 0, pu = 0, pt = 0;
+	for (int i = 0; i < n; i++) { pt += a[i].points; if (a[i].unlocked) { un++; pu += a[i].points; } }
+	char cnt[120], sub[256];
+	snprintf(cnt, sizeof(cnt), tr("%u of %u unlocked, %u of %u points"), un, (unsigned)n, pu, pt);
+	snprintf(sub, sizeof(sub), "%s  -  %s", g->title, cnt);
+	achievements_view(a, n, sub);
+	free(a);
+}
+
+/* the home screen's Achievements: the player's progress in every PlayStation game (RetroAchievements) */
+static int progOrder;                        /* 0 most progress first, 1 by name */
+static const ra_prog_t *progSortList;
+static int prog_cmp(const void *pa, const void *pb)
+{
+	const ra_prog_t *a = &progSortList[*(const int *)pa], *b = &progSortList[*(const int *)pb];
+	if (progOrder == 0) {
+		/* the share earned, the larger first; then the most earned */
+		unsigned long long fa = (unsigned long long)a->unlocked * (b->total ? b->total : 1),
+		                   fb = (unsigned long long)b->unlocked * (a->total ? a->total : 1);
+		if (fa != fb) return fa > fb ? -1 : 1;
+		if (a->unlocked != b->unlocked) return a->unlocked > b->unlocked ? -1 : 1;
+	}
+	return strcasecmp(a->title, b->title);
+}
+
+static void ra_progress_screen(void)
+{
+	static const char *const orderName[2] = { "Most progress first", "By name" };
+	enum { AX = 90, AW = 1100, AY = 128, RH = 104, NR = 5, ICON = 84 };
+	const ra_prog_t *p = NULL;
+	int n = 0, *ord = NULL, sel = 0, have = 0, ver = -1;
+	SDL_Texture **ic = NULL;
+	uint32_t *tried = NULL;
+	float scroll = 0, target = 0, hy = AY;
+	char sub[160];
+	snprintf(sub, sizeof(sub), "%s  -  %u %s", ra_user(), ra_score(), tr("points"));
+	ra_progress_fetch();
+	transition();
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		ra_poll();
+		if (ra_progress_state() == 2 && ra_progress_version() != ver) {
+			/* the list arrived, or changed (the names came, or a refresh): the same game stays selected */
+			unsigned keep = n && ord && sel < n ? p[ord[sel]].id : 0;
+			if (ic) for (int i = 0; i < n; i++) if (ic[i]) SDL_DestroyTexture(ic[i]);
+			free(ic); free(ord); free(tried);
+			ver = ra_progress_version();
+			have = 1;
+			n = ra_progress_get(&p);
+			ord = calloc((size_t)(n + 1), sizeof(int));
+			ic = calloc((size_t)(n + 1), sizeof(SDL_Texture *));
+			tried = calloc((size_t)(n + 1), sizeof(uint32_t));
+			if (!ord || !ic || !tried) n = 0;
+			for (int i = 0; i < n; i++) ord[i] = i;
+			progSortList = p;
+			if (n) qsort(ord, (size_t)n, sizeof(int), prog_cmp);
+			sel = 0;
+			for (int i = 0; i < n; i++) if (p[ord[i]].id == keep) sel = i;
+		}
+		const int maxFirst = n > NR ? n - NR : 0;
+		if (n) {
+			if (b & WIIU_BTN_UP)   sel = sel > 0 ? sel - 1 : n - 1;
+			if (b & WIIU_BTN_DOWN) sel = sel < n - 1 ? sel + 1 : 0;
+			if (b & WIIU_BTN_L)    sel = sel - NR < 0 ? 0 : sel - NR;
+			if (b & WIIU_BTN_R)    sel = sel + NR > n - 1 ? n - 1 : sel + NR;
+			if (b & WIIU_BTN_Y) {
+				int cur = ord[sel];
+				progOrder = !progOrder;
+				qsort(ord, (size_t)n, sizeof(int), prog_cmp);
+				for (int i = 0; i < n; i++) if (ord[i] == cur) sel = i;
+				sfx_play(SFX_OK);
+			}
+			if (T.down && T.dragging && T.sy >= AY && T.sy < AY + NR * RH) {
+				scroll -= (float)T.dy / RH;
+				target = scroll;
+			} else {
+				if (sel < target) target = (float)sel;
+				if (sel >= target + NR) target = (float)(sel - NR + 1);
+				scroll += (target - scroll) * 0.35f;
+				if (fabsf(target - scroll) < 0.01f) scroll = target;
+			}
+			if (scroll < 0) scroll = target = 0;
+			if (scroll > maxFirst) scroll = target = (float)maxFirst;
+			int open = (b & WIIU_BTN_A) != 0;
+			if (T.tapped && T.ty >= AY && T.ty < AY + NR * RH && T.tx >= AX && T.tx < AX + AW) {
+				int i = (int)(scroll + (T.ty - AY) / (float)RH);
+				if (i >= 0 && i < n) { if (i == sel) open = 1; sel = i; }
+			}
+			if (open) {                          /* that game's achievements */
+				ra_game_ach_screen(&p[ord[sel]]);
+				transition();
+				continue;
+			}
+			lazy_icon(ic, tried, ord, (int)scroll, NR + 1, n, prog_icon_path, p);
+		}
+
+		draw_background();
+		int back = draw_header("Achievements", 1);
+		header_sub("Achievements", sub, GREY);
+		int st = ra_progress_state();
+		if (!have && st == 1) {
+			text(fontItem, 640, 330, "Loading...", GREY, 1);
+			spinner(640, 420, 26, PS_BLUE);
+		} else if (!have) {
+			text(fontItem, 640, 330, "Could not load your progress.", GREY, 1);
+			if (ra_progress_error()[0]) text(fontSmall, 640, 380, ra_progress_error(), DIM, 1);
+		} else if (!n) {
+			text(fontItem, 640, 330, "No PlayStation games with achievements yet.", GREY, 1);
+		} else {
+			char o[96];
+			snprintf(o, sizeof(o), "%s: %s", tr("Order"), tr(orderName[progOrder]));
+			int ow = text(fontSmall, AX + AW, AY - 22, o, GREY, 2);
+			if (ra_progress_busy()) spinner(AX + AW - ow - 24, AY - 22, 9, PS_BLUE);   /* still updating */
+			SDL_Color panel = th(14, 18, 40), hl = th(0, 110, 190), sep = th(60, 70, 110);
+			rrect(AX - 20, AY - 8, AW + 40, NR * RH + 16, 18, panel, 190);
+			SDL_RenderSetClipRect(R, &(SDL_Rect){ AX - 20, AY - 8, AW + 40, NR * RH + 16 });
+			float ty = AY + (sel - scroll) * RH;
+			hy += (ty - hy) * 0.4f;
+			rrect(AX - 12, (int)hy + 4, AW + 24, RH - 8, 16, hl, 255);
+			int first = (int)scroll;
+			float frac = scroll - first;
+			for (int r = 0; r <= NR && first + r < n; r++) {
+				int i = first + r, k = ord[i], on = i == sel;
+				int y = AY + (int)((r - frac) * RH);
+				if (!on) fill(AX, y + RH - 1, AW, 1, sep, 120);
+				SDL_Rect d = { AX + 8, y + (RH - ICON) / 2, ICON, ICON };
+				if (ic[k]) SDL_RenderCopy(R, ic[k], NULL, &d);
+				else rrect(d.x, d.y, d.w, d.h, 10, sep, 160);
+				int tx = AX + 8 + ICON + 22, right = AX + AW - 12;
+				unsigned pct = p[k].total ? p[k].unlocked * 100u / p[k].total : 0;
+				char pc[16], line[96];
+				snprintf(pc, sizeof(pc), "%u%%", pct);
+				int pw = text(fontItem, right, y + 36, pc, pct >= 100 ? PS_YELLOW : (on ? WHITE : PS_BLUE), 2);
+				marquee(fontItem, tx, y + 36, right - pw - 30 - tx, p[k].title[0] ? p[k].title : "...", on ? WHITE : GREY, 0, on);
+				snprintf(line, sizeof(line), tr("%u of %u achievements"), p[k].unlocked, p[k].total);
+				int lw = text(fontSmall, tx, y + 72, line, on ? WHITE : DIM, 0);
+				/* a bar with the share earned */
+				int bx = tx + lw + 24, bw = right - bx;
+				if (bw > 60) {
+					fill(bx, y + 68, bw, 8, sep, 200);
+					fill(bx, y + 68, bw * (int)pct / 100, 8, pct >= 100 ? PS_YELLOW : PS_BLUE, 255);
+				}
+			}
+			SDL_RenderSetClipRect(R, NULL);
+			if (n > NR) {
+				int barH = NR * RH, h = barH * NR / n;
+				int y = AY + (int)((barH - h) * scroll / maxFirst);
+				fill(AX + AW + 30, y, 6, h, PS_BLUE, 200);
+			}
+		}
+		draw_footer(n ? "Y: change the order" : NULL);
+		present();
+		if (back || (b & WIIU_BTN_B) || wiiu_quit) break;
+	}
+	if (ic) for (int i = 0; i < n; i++) if (ic[i]) SDL_DestroyTexture(ic[i]);
+	free(ic); free(ord); free(tried);
+}
+
 static void cheats_screen(void)
 {
 	const char **labels, **values;
@@ -4536,6 +5125,77 @@ static int ask_resume(void)
 		fit_text(fontItem, tr("Start over"), bw - 24, f2, sizeof(f2));
 		text(fontItem, yes.x + yes.w / 2, yes.y + yes.h / 2, f1, WHITE, 1);
 		text(fontItem, no.x + no.w / 2, no.y + no.h / 2, f2, WHITE, 1);
+		present();
+		if (wiiu_quit) return 0;
+		if (tap_in(yes.x, yes.y, yes.w, yes.h)) return 1;
+		if (tap_in(no.x, no.y, no.w, no.h)) return 0;
+		if (b & WIIU_BTN_A) return sel == 0;
+		if (b & WIIU_BTN_B) return 0;
+	}
+}
+
+/* before logging in to RetroAchievements: only softcore is supported.  1 = go on (A / OK), 0 = back (B) */
+static int softcore_notice(void)
+{
+	poll_buttons();
+	T.down = T.tapped = 0;
+	transition();
+	for (;;) {
+		SDL_Rect ok = { 640 - 130, 430, 260, 70 };
+		poll_touch();
+		uint32_t b = poll_buttons();
+		draw_background();
+		draw_header(NULL, 0);
+		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
+		rrect(140, 200, 1000, 330, 26, card, 240);
+		text(fontTitle, 640, 262, "Softcore only", WHITE, 1);
+		char l1[200], l2[200];
+		fit_text(fontSmall, tr("WiiUStation supports only softcore achievements: hardcore mode is not available."), 920, l1, sizeof(l1));
+		fit_text(fontSmall, tr("Save states and cheats keep working, and your unlocks count as softcore."), 920, l2, sizeof(l2));
+		text(fontSmall, 640, 325, l1, GREY, 1);
+		text(fontSmall, 640, 362, l2, GREY, 1);
+		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
+		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
+		present();
+		if (wiiu_quit) return 0;
+		if (tap_in(ok.x, ok.y, ok.w, ok.h) || (b & WIIU_BTN_A)) return 1;
+		if (b & WIIU_BTN_B) return 0;
+	}
+}
+
+/* "Reset all settings?" - 1 to reset.  Cancel is selected first. */
+static int ask_reset(void)
+{
+	int sel = 1;
+	poll_buttons();
+	T.down = T.tapped = 0;
+	transition();
+	for (;;) {
+		int w1 = 0, w2 = 0;
+		TTF_SizeUTF8(fontItem, tr("Reset"), &w1, NULL);
+		TTF_SizeUTF8(fontItem, tr("Cancel"), &w2, NULL);
+		int bw = (w1 > w2 ? w1 : w2) + 64;
+		if (bw < 220) bw = 220;
+		if (bw > 320) bw = 320;
+		SDL_Rect yes = { 640 - 20 - bw, 420, bw, 70 }, no = { 640 + 20, 420, bw, 70 };
+		poll_touch();
+		uint32_t b = poll_buttons();
+		if (b & (WIIU_BTN_LEFT | WIIU_BTN_RIGHT)) sel = !sel;
+		draw_background();
+		draw_header(NULL, 0);
+		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220), btn = th(40, 46, 74);
+		rrect(140, 220, 1000, 310, 26, card, 240);
+		text(fontTitle, 640, 285, "Reset all settings?", WHITE, 1);
+		char l1[160];
+		fit_text(fontSmall, tr("Every setting goes back to its default, including the settings of each game."), 920, l1, sizeof(l1));
+		text(fontSmall, 640, 340, l1, GREY, 1);
+		char l2[160];
+		fit_text(fontSmall, tr("Your games folder, saves and RetroAchievements login are kept."), 920, l2, sizeof(l2));
+		text(fontSmall, 640, 372, l2, GREY, 1);
+		rrect(yes.x, yes.y, yes.w, yes.h, 35, sel == 0 ? hl : btn, 255);
+		rrect(no.x, no.y, no.w, no.h, 35, sel == 1 ? hl : btn, 255);
+		text(fontItem, yes.x + yes.w / 2, yes.y + yes.h / 2, "Reset", WHITE, 1);
+		text(fontItem, no.x + no.w / 2, no.y + no.h / 2, "Cancel", WHITE, 1);
 		present();
 		if (wiiu_quit) return 0;
 		if (tap_in(yes.x, yes.y, yes.w, yes.h)) return 1;
@@ -4689,6 +5349,16 @@ static void action_icon(int kind, float cx, float cy, float s, SDL_Color c)
 		ring(cx, cy, s * 0.48f, s * 0.3f, c);
 		ring(cx, cy, s * 0.12f, s * 0.05f, c);
 		break;
+	case H_ACH: {                    /* trophy */
+		float cup[8] = { cx - s * 0.32f, cy - s * 0.42f, cx + s * 0.32f, cy - s * 0.42f,
+		                 cx + s * 0.2f, cy + s * 0.05f, cx - s * 0.2f, cy + s * 0.05f };
+		poly(cup, 4, c, 255);
+		ring(cx - s * 0.32f, cy - s * 0.22f, s * 0.14f, s * 0.06f, c);
+		ring(cx + s * 0.32f, cy - s * 0.22f, s * 0.14f, s * 0.06f, c);
+		bar(cx, cy + s * 0.05f, cx, cy + s * 0.3f, s * 0.1f, c);
+		rrect((int)(cx - s * 0.28f), (int)(cy + s * 0.3f), (int)(s * 0.56f), (int)(s * 0.12f), 3, c, 255);
+		break;
+	}
 	default: break;
 	}
 }
@@ -4699,9 +5369,11 @@ static void action_icon(int kind, float cx, float cy, float s, SDL_Color c)
  * with a short chime. Any button or a touch skips it. */
 static void intro(void)
 {
-	static const SDL_Color tint[4] = {
+	static const SDL_Color tint0[4] = {
 		{ 120, 235, 190, 255 }, { 255, 140, 140, 255 }, { 150, 190, 255, 255 }, { 255, 150, 235, 255 }
 	};
+	const SDL_Color *tint = tint0;     /* the shapes keep their colours */
+	const SDL_Color glowCol = th(20, 60, 140);   /* the glow follows the theme */
 	int chimed = 0;
 	menu_fonts();
 	draw_header(NULL, 0);              /* loads the logo */
@@ -4732,7 +5404,7 @@ static void intro(void)
 		/* soft light growing behind the logo */
 		float glow = t < 1.0f ? t : 1.0f;
 		bgNV = bgNI = 0;
-		bg_glow(640, 330, 60 + 300 * glow, (SDL_Color){ 20, 60, 140, 255 }, 150 * glow);
+		bg_glow(640, 330, 60 + 300 * glow, glowCol, 150 * glow);
 		SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
 		SDL_RenderGeometry(R, NULL, bgV, bgNV, bgIdx, bgNI);
 		/* the shapes: from the corners to their place on a circle, turning */
@@ -4919,9 +5591,15 @@ int menu_run(void)
 		int tileY, tileH, ntiles;
 		if (loaded) {
 			it[n++] = (hitem_t){ { 960, 190, 240, 76 }, H_RESUME, 0 };
-			static const int acts[6] = { H_SAVE, H_LOAD, H_CHEATS, H_SHOT, H_RESET, H_DISC };
-			for (int i = 0; i < 6; i++)
-				it[n++] = (hitem_t){ { 60 + i * 196, 330, 180, 140 }, acts[i], 0 };
+			static const int acts[7] = { H_SAVE, H_LOAD, H_CHEATS, H_ACH, H_SHOT, H_RESET, H_DISC };
+			int ach = ra_game_state() == 2;     /* Achievements only when the game has them */
+			int na = ach ? 7 : 6, cw = ach ? 152 : 180, step = ach ? 168 : 196;
+			for (int i = 0, k = 0; i < 7; i++) {
+				if (acts[i] == H_ACH && !ach) continue;
+				it[n++] = (hitem_t){ { 60 + k * step, 330, cw, 140 }, acts[i], 0 };
+				k++;
+			}
+			(void)na;
 			tileY = 500; tileH = 120; ntiles = 3;
 		} else {
 			int rx = 60;
@@ -4938,10 +5616,13 @@ int menu_run(void)
 		{
 			/* in game: Games, Settings, Close game (no Credits) */
 			static const int full[6] = { H_GAMES, H_CARDS, H_GALLERY, H_SETTINGS, H_CREDITS, H_EXIT };
+			static const int fullAch[7] = { H_GAMES, H_CARDS, H_ACH, H_GALLERY, H_SETTINGS, H_CREDITS, H_EXIT };
 			static const int game[3] = { H_GAMES, H_SETTINGS, H_EXIT };
-			int w = ntiles == 6 ? 178 : 380, gap = ntiles == 6 ? 18 : 20;
+			/* the Achievements card, after Memory cards (without a login it opens the login screen) */
+			if (ntiles == 6) ntiles = 7;
+			int w = ntiles == 7 ? 152 : ntiles == 6 ? 178 : 380, gap = ntiles == 7 ? 16 : ntiles == 6 ? 18 : 20;
 			for (int i = 0; i < ntiles; i++)
-				it[n++] = (hitem_t){ { 60 + i * (w + gap), tileY, w, tileH }, ntiles == 6 ? full[i] : game[i], 0 };
+				it[n++] = (hitem_t){ { 60 + i * (w + gap), tileY, w, tileH }, ntiles == 7 ? fullAch[i] : ntiles == 6 ? full[i] : game[i], 0 };
 		}
 		if (sel < 0 || sel >= n) {
 			sel = 0;
@@ -5035,7 +5716,7 @@ int menu_run(void)
 		for (int i = 0; i < n; i++) {
 			SDL_Rect r = it[i].r;
 			int f = i == sel;
-			switch (it[i].kind) {
+			switch (it[i].kind == H_ACH && !loaded ? -1 : it[i].kind) {   /* the home screen's Achievements is a big tile */
 			case H_RESUME: {
 				SDL_Color go = th(0, 120, 200);
 				rrect(r.x, r.y, r.w, r.h, r.h / 2, go, 255);
@@ -5044,9 +5725,9 @@ int menu_run(void)
 				text(fontItem, r.x + 82, r.y + r.h / 2, "Resume", WHITE, 0);
 				break;
 			}
-			case H_SAVE: case H_LOAD: case H_CHEATS: case H_SHOT: case H_RESET: case H_DISC: {
+			case H_SAVE: case H_LOAD: case H_CHEATS: case H_SHOT: case H_RESET: case H_DISC: case H_ACH: {
 				static const char *lab[] = { "", "Save state", "Load state", "Cheats", "Screenshot", "Reset", "" };
-				const char *l = lab[it[i].kind];
+				const char *l = it[i].kind == H_ACH ? "Achievements" : lab[it[i].kind];
 				if (it[i].kind == H_DISC) {
 					if (emu_disk_count() > 1) snprintf(m, sizeof(m), tr("Disc %d of %d"), emu_disk_index() + 1, emu_disk_count());
 					else snprintf(m, sizeof(m), "%s", tr("Change disc"));
@@ -5083,13 +5764,14 @@ int menu_run(void)
 				break;
 			}
 			default: {
-				const char *tl = it[i].kind == H_GAMES ? "Games" : it[i].kind == H_SETTINGS ? "Settings" :
+				const char *tl = it[i].kind == H_GAMES ? "Games" : it[i].kind == H_SETTINGS ? "Settings" : it[i].kind == H_ACH ? "Achievements" :
 				                 it[i].kind == H_CREDITS ? "Credits" : it[i].kind == H_GALLERY ? "Gallery" :
 				                 it[i].kind == H_CARDS ? "Memory cards" : loaded ? "Close game" : "Exit";
 				rrect(r.x, r.y, r.w, r.h, 18, card, 220);
 				if (r.h > 150) {
 					char fl[96];
-					icon(it[i].kind, r.x + r.w / 2.0f, r.y + r.h / 2.0f - 22, 64, WHITE);
+					if (it[i].kind == H_ACH) action_icon(H_ACH, r.x + r.w / 2.0f, r.y + r.h / 2.0f - 22, 64, WHITE);
+					else icon(it[i].kind, r.x + r.w / 2.0f, r.y + r.h / 2.0f - 22, 64, WHITE);
 					int tw = 0;
 					TTF_Font *tf = fontItem;
 					if (TTF_SizeUTF8(fontItem, tr(tl), &tw, NULL) == 0 && tw > r.w - 16) tf = fontSmall;
@@ -5120,6 +5802,12 @@ int menu_run(void)
 			break;
 		case H_CHEATS:
 			cheats_screen();
+			transition();
+			break;
+		case H_ACH:
+			if (loaded) achievements_screen();
+			else if (ra_logged_in()) ra_progress_screen();
+			else retro_screen();                 /* not logged in: the RetroAchievements settings, to log in */
 			transition();
 			break;
 		case H_SHOT:

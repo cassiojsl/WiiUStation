@@ -1,0 +1,72 @@
+diff --git a/libpcsxcore/cdriso.c b/libpcsxcore/cdriso.c
+index 75156b6f..93a6e5f7 100644
+--- a/libpcsxcore/cdriso.c
++++ b/libpcsxcore/cdriso.c
+@@ -1244,6 +1244,22 @@ static int opensbifile(const char *isoname) {
+ 	return LoadSBI(sbiname, ti[1].length);
+ }
+ 
++/* WiiUStation: a window of sectors read at once.  A game streaming music (XA) asks for a sector, jumps back
++ * and asks again, about 80 times a second; every one of those was a seek + read on the SD card, and the
++ * console froze inside one of them.  Now one bigger read fills a window and the sectors come from memory. */
++#define WIIU_WIN_SECTORS   96
++#define WIIU_WIN_LOOKBACK  16
++static unsigned char *wiiu_win;
++static FILE *wiiu_win_f;
++static long long wiiu_win_start;      /* file offset of the first byte of the window */
++static int wiiu_win_len;              /* bytes in the window (0 = empty) */
++
++void wiiustation_cd_window_reset(void)
++{
++	wiiu_win_len = 0;
++	wiiu_win_f = NULL;
++}
++
+ static int cdread_normal(FILE *f, unsigned int base, void *dest, int sector)
+ {
+ 	int ret;
+@@ -1251,7 +1267,35 @@ static int cdread_normal(FILE *f, unsigned int base, void *dest, int sector)
+ 		return -1;
+ 	if (!dest)
+ 		dest = cdbuffer;
+-	if (fseeko(f, base + sector * CD_FRAMESIZE_RAW, SEEK_SET))
++	long long off = (long long)base + (long long)sector * CD_FRAMESIZE_RAW;
++
++	if (!wiiu_win)
++		wiiu_win = (unsigned char *)malloc(WIIU_WIN_SECTORS * CD_FRAMESIZE_RAW);
++	if (wiiu_win) {
++		if (!(wiiu_win_f == f && wiiu_win_len > 0 && off >= wiiu_win_start &&
++		      off + CD_FRAMESIZE_RAW <= wiiu_win_start + wiiu_win_len)) {
++			long long start = off - (long long)WIIU_WIN_LOOKBACK * CD_FRAMESIZE_RAW;
++			if (start < (long long)base)
++				start = base;
++			wiiu_win_len = 0;
++			if (!fseeko(f, start, SEEK_SET)) {
++				ret = fread(wiiu_win, 1, WIIU_WIN_SECTORS * CD_FRAMESIZE_RAW, f);
++				if (ret > 0) {
++					wiiu_win_f = f;
++					wiiu_win_start = start;
++					wiiu_win_len = ret;
++				}
++			}
++		}
++		if (wiiu_win_f == f && wiiu_win_len > 0 && off >= wiiu_win_start &&
++		    off + CD_FRAMESIZE_RAW <= wiiu_win_start + wiiu_win_len) {
++			memcpy(dest, wiiu_win + (off - wiiu_win_start), CD_FRAMESIZE_RAW);
++			return CD_FRAMESIZE_RAW;
++		}
++	}
++
++	/* not in the window (end of the file, a failed big read): one sector, as before */
++	if (fseeko(f, off, SEEK_SET))
+ 		goto fail_io;
+ 	ret = fread(dest, 1, CD_FRAMESIZE_RAW, f);
+ 	if (ret <= 0)
+@@ -1580,6 +1624,7 @@ int ISOopen(const char *fname)
+ 	multifile = 0;
+ 
+ 	ISOgetBuffer = ISOgetBuffer_normal;
++	wiiustation_cd_window_reset();
+ 	cdimg_read_func = cdread_normal;
+ 	cdimg_read_sub_func = NULL;
+ 

@@ -29,6 +29,11 @@ static int sfxLen[SFX_COUNT];
 static const int16_t *volatile sfxPlay;
 static volatile int sfxPos, sfxEnd;
 
+/* the achievement chime: its own buffer and position, mixed over the game's sound (which keeps playing) */
+static int16_t *achData;
+static int achLen;
+static volatile int achPos, achEnd;
+
 static volatile unsigned audUnder, audDrop;   /* game sound: ring ran dry / was full (for the log) */
 static volatile Uint32 audLastPush;
 static int audInUnder;
@@ -59,6 +64,11 @@ static void callback(void *ud, Uint8 *stream, int len)
 			audUnder++;
 		}
 		int l = lastL, r = lastR;
+		if (achData && achPos < achEnd) {
+			l += achData[achPos];
+			r += achData[achPos];
+			achPos++;
+		}
 		if (sfxPlay && sfxPos < sfxEnd) {
 			l += sfxPlay[sfxPos];
 			r += sfxPlay[sfxPos];
@@ -451,6 +461,24 @@ void sfx_play(int id)
 	sfxEnd = sfxLen[id];
 	SDL_UnlockAudio();
 	SDL_PauseAudio(0);
+}
+
+/* an achievement was earned: a short rising bell, whatever the menu sounds are set to */
+void audio_ach_chime(void)
+{
+	if (!achData) {
+		const float notes[4] = { 784.0f, 1046.5f, 1318.5f, 1568.0f };   /* G, C, E, G: up */
+		synth(SFX_ACH, ST_CRYSTAL, notes, 4, 0.085f, 0.9f, 0.38f);
+		achData = sfxData[SFX_ACH];                  /* kept here: the menu sounds are rebuilt on their own */
+		achLen = sfxLen[SFX_ACH];
+		sfxData[SFX_ACH] = NULL;
+		if (!achData) return;
+	}
+	if (!opened) return;
+	SDL_LockAudio();
+	achPos = 0;
+	achEnd = achLen;
+	SDL_UnlockAudio();
 }
 
 /* builds the sounds and opens the audio device ahead of time, so the first

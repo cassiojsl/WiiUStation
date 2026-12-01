@@ -630,3 +630,123 @@ Constructing
 Building
 Tarot
 Utility
+Background colour
+Dark grey
+Black
+Navy
+Light grey
+Colour of the background behind the picture (Dark frame).
+Colour of the background behind the picture (Solid frame).
+Background style
+Solid
+Gradient
+Solid: one colour. Gradient: fades from that colour to a darker shade at the bottom.
+Medium blue
+Mid grey
+Off-white
+Soft green
+Auto (theme)
+Background animation
+Shapes
+Waves
+Stars
+Neon grid
+Falling blocks
+The moving background of the menu: shapes, waves, stars, neon grid, falling blocks or off. Menu only.
+RetroAchievements...
+Account
+Log in...
+Log out
+Not logged in
+Connecting...
+points
+Softcore: save states and cheats keep working.
+A: log in   B: back
+A: log out   B: back
+RetroAchievements user name
+RetroAchievements password
+Achievement unlocked:
+All achievements of this game unlocked!
+Log in to RetroAchievements to earn achievements in your games.
+Blurred cover
+Wii Remote aim: left / right
+Wii Remote aim: up / down
+Moves the Wii Remote's aim sideways if the shots land to the left or right of where you point.
+Moves the Wii Remote's aim up or down if the shots land above or below where you point.
+Solid frame
+Deep purple
+Wine
+Brown
+Olive
+Sand
+Sky blue
+
+
+Takes effect the next time WiiUStation starts.
+Cream
+Light pink
+Mint
+Lavender
+Peach
+Light yellow
+Silver
+Skip 1 frame
+Skip 2 frames
+Skip 3 frames
+Skip 4 frames
+Skip 5 frames
+Auto skips frames only when the game is too slow. Skip 1-5 always skips that many frames after each one drawn: faster, but choppier.
+Game bezel
+Towers
+The moving background of the menu: shapes, waves, stars, neon grid, towers or off. Menu only.
+
+
+Not set
+
+
+
+
+
+Video renderer
+P.E.Op.S. (safe)
+Unai (faster, experimental)
+Picks the picture renderer when a game starts. P.E.Op.S. is the safe one. Unai can be faster but is experimental on this console.
+Snow
+The moving background of the menu: shapes, waves, snow, neon grid or off. Menu only.
+Achievements
+Unlocked
+No achievements for this game.
+%u of %u unlocked, %u of %u points
+Type your user name...
+Type your password...
+Reset all settings...
+Reset all settings?
+Puts every setting back to its default. The games folder is kept. Asks first.
+All settings were reset.
+Every setting goes back to its default, including the settings of each game.
+Your games folder, saves and RetroAchievements login are kept.
+Order
+Unlocked first
+Locked first
+Most points first
+Fewest points first
+Game order
+Y: change the order
+Softcore only
+WiiUStation supports only softcore achievements: hardcore mode is not available.
+Save states and cheats keep working, and your unlocks count as softcore.
+Most progress first
+By name
+Could not load your progress.
+%u of %u achievements
+No PlayStation games with achievements yet.
+Could not load the achievements.
+All games...
+Every game in your games folder.
+See, copy and delete the saves on your memory cards.
+Your screenshots.
+Language, picture, sound, controls and more.
+Who made WiiUStation and the projects it uses.
+Close WiiUStation and go back to the Wii U Menu.
+Left / Right: categories   Up / Down: items
+The moving background of the menu: shapes, waves, snow or off. Menu only.

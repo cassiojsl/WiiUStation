@@ -80,7 +80,11 @@ static int id_from_sectors(sector_fn rd, void *ctx, char *out)
 		for (int off = 0; off < 2048;) {
 			int len = buf[off];
 			if (!len) break;
+			/* a directory record is 33 bytes plus the name: the whole record
+			 * must lie inside the sector, or the file is malformed */
+			if (len < 33 || off + len > 2048) break;
 			int nlen = buf[off + 32];
+			if (33 + nlen > len) break;
 			if (nlen >= 10 && !strncasecmp((char *)buf + off + 33, "SYSTEM.CNF", 10)) {
 				cnfLba = le32(buf + off + 2);
 				cnfSize = le32(buf + off + 10);
@@ -108,7 +112,8 @@ typedef struct { FILE *f; int ssize, doff; } disc_t;
 static int disc_read(void *ctx, uint32_t lba, uint8_t *buf)
 {
 	disc_t *d = ctx;
-	if (fseek(d->f, (long)lba * d->ssize + d->doff, SEEK_SET)) return 0;
+	/* 64-bit offset: lba comes from the file and long is 32 bits on the Wii U */
+	if (fseeko(d->f, (off_t)lba * d->ssize + d->doff, SEEK_SET)) return 0;
 	return fread(buf, 1, 2048, d->f) == 2048;
 }
 
@@ -209,10 +214,12 @@ static int id_from_pbp(const char *path, char *out)
 		if (n > 20 && !fseek(f, sfoOff, SEEK_SET) && fread(sfo, 1, n, f) == n &&
 		    !memcmp(sfo, "\0PSF", 4)) {
 			uint32_t keyOff = le32(sfo + 8), dataOff = le32(sfo + 12), cnt = le32(sfo + 16);
-			for (uint32_t i = 0; i < cnt && 20 + i * 16 + 16 <= n; i++) {
+			/* offsets come from the file: 64-bit sums, every string must end inside the buffer */
+			for (uint32_t i = 0; i < cnt && 20 + (uint64_t)i * 16 + 16 <= n; i++) {
 				const uint8_t *e = sfo + 20 + i * 16;
-				uint32_t k = keyOff + (e[0] | e[1] << 8), dOff = dataOff + le32(e + 12);
-				if (k < n && dOff < n && !strcmp((char *)sfo + k, "DISC_ID")) {
+				uint64_t k = (uint64_t)keyOff + (e[0] | e[1] << 8), dOff = (uint64_t)dataOff + le32(e + 12);
+				if (k >= n || dOff >= n || !memchr(sfo + k, 0, n - k)) continue;
+				if (!strcmp((char *)sfo + k, "DISC_ID")) {
 					char tmp[16] = { 0 };
 					memcpy(tmp, sfo + dOff, n - dOff < 15 ? n - dOff : 15);
 					ok = normalise_id(tmp, out);
@@ -227,8 +234,12 @@ static int id_from_pbp(const char *path, char *out)
 
 static int id_from_m3u(const char *path, char *out)
 {
-	FILE *f = fopen(path, "r");
+	FILE *f;
 	char line[512], dir[512], sub[1024];
+	static int depth;
+	/* a playlist may list another playlist, or itself: stop at one level */
+	if (depth) return 0;
+	f = fopen(path, "r");
 	if (!f) return 0;
 	dir_of(path, dir, sizeof(dir));
 	while (fgets(line, sizeof(line), f)) {
@@ -236,7 +247,10 @@ static int id_from_m3u(const char *path, char *out)
 		if (!line[0] || line[0] == '#') continue;
 		snprintf(sub, sizeof(sub), "%s/%s", dir, line);
 		fclose(f);
-		return covers_detect_id(sub, out);
+		depth++;
+		int r = covers_detect_id(sub, out);
+		depth--;
+		return r;
 	}
 	fclose(f);
 	return 0;
@@ -246,6 +260,17 @@ static int id_from_m3u(const char *path, char *out)
 typedef struct { char name[200]; char id[12]; } idmap_t;
 static idmap_t *ids;
 static int nids, idsLoaded;
+#define IDS_MAX 20000            /* more entries than any card holds; a corrupt ids.txt can't grow without limit */
+
+/* room for one more entry; 0 if the table is full or memory ran out (the table is kept as it was) */
+static int ids_grow(void)
+{
+	if (nids >= IDS_MAX) return 0;
+	idmap_t *t = realloc(ids, ((size_t)nids + 1) * sizeof(idmap_t));
+	if (!t) return 0;
+	ids = t;
+	return 1;
+}
 
 static void ids_load(void)
 {
@@ -260,7 +285,7 @@ static void ids_load(void)
 		if (!tab) continue;
 		*tab = 0;
 		tab[1 + strcspn(tab + 1, "\r\n")] = 0;
-		ids = realloc(ids, (nids + 1) * sizeof(idmap_t));
+		if (!ids_grow()) break;
 		strncpy(ids[nids].name, line, sizeof(ids[nids].name) - 1);
 		ids[nids].name[sizeof(ids[nids].name) - 1] = 0;
 		strncpy(ids[nids].id, tab + 1, sizeof(ids[nids].id) - 1);
@@ -290,7 +315,7 @@ static void ids_remember(const char *path, const char *id)
 			else return;
 			goto save;
 		}
-	ids = realloc(ids, (nids + 1) * sizeof(idmap_t));
+	if (!ids_grow()) return;
 	strncpy(ids[nids].name, n, sizeof(ids[nids].name) - 1);
 	ids[nids].name[sizeof(ids[nids].name) - 1] = 0;
 	strcpy(ids[nids].id, id);

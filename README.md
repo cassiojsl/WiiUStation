@@ -79,6 +79,14 @@ Settings → Button mapping.
   much faster by showing every other line. **Direct 16-bit picture** (on by
   default) makes the heaviest menus run at 60 fps.
 - **Threaded GPU** on Espresso core 2. Optional threaded sound on core 0.
+- **RetroAchievements** (softcore): log in with your RetroAchievements
+  account (Settings → RetroAchievements). A card shows the game and your
+  progress when it starts, and another with the icon and a chime when you
+  unlock one. The game's list has the icons, the date and
+  time you earned each one and five sort orders (Y changes it). The
+  **Achievements** card on the home screen shows your progress in every
+  PlayStation game, and A opens that game's list. Hardcore mode is not
+  supported.
 - **Covers**: the game ID is read from the disc image (SYSTEM.CNF), the PBP
   header, the file name, or the running game (CHD). The cover is downloaded
   over HTTPS from [xlenore/psx-covers](https://github.com/xlenore/psx-covers).
@@ -86,7 +94,10 @@ Settings → Button mapping.
   - filters: Smooth, Pixel, Sharp smooth;
   - effects: scanlines, CRT mask;
   - screen: 4:3, stretch, integer scale;
-  - borders: **Ambient**, a soft, dimmed copy of the game behind it; 12
+  - borders: **Solid frame** (24 colours, or a gradient; the default is light
+    grey with a gradient); **Game bezel**, the game's own bezel
+    from [The Bezel Project](https://github.com/thebezelproject/bezelproject-PSX),
+    downloaded the first time and kept on the SD card; 12
     built-in bezels that always fit around the picture, including with Auto
     zoom: tube TVs (Tube TV, Classic TV, Retro TV, with a curved-glass look),
     pixel art (Pixel sky, Pixel city, Pixel castle), Grey console, Carbon,
@@ -96,8 +107,6 @@ Settings → Button mapping.
   slots, each with a thumbnail.
 - **Continue where you left off**: the game is saved when you leave it, and
   you are offered to resume when you start it again.
-- **Fast forward**: hold R3, press R3 to toggle, or hold ZL+ZR, at 2x, 3x
-  or 4x.
 - **Per-game settings**: open Settings while a game is running and set
   "Settings for" to "This game only".
 - **Players**: up to 5 with a multitap. Player 1 and the other players can
@@ -113,8 +122,7 @@ Settings → Button mapping.
   from the menu.
 - **Region**: Auto, NTSC or PAL, also per game.
 - **Hotkeys**: hold the hotkey button (− by default) and press R / L to save /
-  load the quick slot, ← → to change slot, Y for a screenshot, ZR for fast
-  forward, X to pause. All configurable in Settings → Hotkeys.
+  load the quick slot, ← → to change slot, Y for a screenshot, X to pause. All configurable in Settings → Hotkeys.
 - **Controllers**: Digital, DualShock, neGcon, PlayStation Mouse, GunCon and
   Justifier. The light guns and the mouse use the GamePad touch screen.
   Analog dead zone and the core's analog options.
@@ -145,6 +153,16 @@ Settings → Button mapping.
   and shows the picture in 16:9.
 - **Light gun by motion**: with GunCon or Justifier, "Aim with GamePad
   motion" aims by turning the GamePad (L re-centres, ZR shoots).
+- **Wii Remote light gun**: with GunCon or Justifier games, point a Wii
+  Remote at the screen: B shoots, A reloads. Settings → Wii Remote aim: left / right and up / down
+  correct the aim.
+- **Menu background**: shapes, waves or snow, or off (Settings → Background
+  animation). Menu only, never in a game.
+- **Renderer** P.E.Op.S. (default) or Unai (experimental), **Frameskip** Auto
+  (default) or 1 to 5, and **V-Sync** Off, Auto (default) or Always, in
+  Settings.
+- **Reset all settings**: Settings → Reset all settings puts every option
+  back to its default (your games folder is kept).
 - **Memory cards**: view the saves of each card as a PlayStation-style grid
   of animated icons, delete them and copy them between cards. Cards from other emulators (`.mcr`,
   `.mcd`) copied to `WiiUStation/saves` show up too.
@@ -212,6 +230,8 @@ Patches to the core:
 - fix a big-endian build error in gpulib's threaded renderer.
 
 Tools:
+- `tests/run.sh` runs the parser and file-replacement tests on a PC, with
+  AddressSanitizer and UBSan (it only needs `gcc`).
 - `tools/gte_endian_test.sh` checks the GTE output against a little-endian
   build. It needs `qemu-ppc` and `powerpc-linux-gnu-gcc`.
 - `tools/lang/` holds the translations; `build.py` writes
@@ -227,9 +247,10 @@ The **PCSX-ReARMed** team (notaz, Exophase, senquack, pcercuei and the
 contributors) and the PCSX / PCSX-df / PCSX-Reloaded teams. **Lightrec** and
 **GNU lightning**. **P.E.Op.S.** GPU. **wut**, **devkitPro** and the Wii U
 homebrew community. **Aroma**. **SDL2** for Wii U, **libcurl**, **Mbed TLS**,
-**FreeType**, **HarfBuzz**. **libmocha** (USB access, by Maschell, Dimok and
+**FreeType**, **HarfBuzz**, **rcheevos** (RetroAchievements.org, MIT). **libmocha** (USB access, by Maschell, Dimok and
 contributors, LGPL-3.0) and **libfat** (FAT32, by Chishm, Sven Peter and
 devkitPro, BSD-style licence). Covers from **xlenore/psx-covers**. Game
+bezels from **The Bezel Project** (bezelproject-PSX). Game
 details from **libretro-database** (built from the PSX Data Center,
 CC BY-SA 4.0). The full list is in the app under **Credits**.
 
@@ -237,7 +258,7 @@ CC BY-SA 4.0). The full list is in the app under **Credits**.
 
 GPL-2.0-or-later, the same as PCSX-ReARMed. Builds that include libmocha
 (LGPL-3.0) are distributed under GPL-3.0-or-later terms. libfat is under a
-BSD-style licence, and the game details data (libretro-database) is CC BY-SA
+BSD-style licence, rcheevos is under the MIT licence, and the game details data (libretro-database) is CC BY-SA
 4.0. PlayStation is a trademark of Sony Interactive Entertainment, and Wii U
 is a trademark of Nintendo. This project is not affiliated with or endorsed
 by either company.

@@ -1,0 +1,44 @@
+diff --git a/libpcsxcore/pad.c b/libpcsxcore/pad.c
+--- a/libpcsxcore/pad.c
++++ b/libpcsxcore/pad.c
+@@ -574,6 +574,10 @@
+ 	return PADpollMain(g.pads[0].portMultitap ? 4 : 1, value, more_data);
+ }
+ 
++/* WiiUStation: set by the app for games that support the DualShock: the pad starts in analog mode, as if its
++ * ANALOG button had been pressed (games like Crash Bandicoot 2 never switch it on themselves) */
++int wiiustation_pad_analog;
++
+ void padReset(void) {
+ 	size_t p;
+ 
+@@ -581,6 +585,8 @@
+ 	for (p = 0; p < sizeof(g.pads) / sizeof(g.pads[0]); p++) {
+ 		memset(g.pads[p].rxData, 0xff, sizeof(g.pads[p].rxData));
+ 		memset(g.pads[p].ds.cmd4dConfig, 0xff, sizeof(g.pads[p].ds.cmd4dConfig));
++		if (wiiustation_pad_analog)
++			g.pads[p].ds.padMode = 1;
+ 	}
+ }
+ 
+diff --git a/libpcsxcore/database.c b/libpcsxcore/database.c
+--- a/libpcsxcore/database.c
++++ b/libpcsxcore/database.c
+@@ -5,6 +5,8 @@
+ #include "new_dynarec/new_dynarec.h"
+ #include "lightrec/plugin.h"
+ 
++extern int wiiustation_pad_analog;   /* WiiUStation: pad.c */
++
+ /* It's duplicated from emu_if.c */
+ #define ARRAY_SIZE(x) (sizeof(x) / sizeof(x[0]))
+ 
+@@ -249,7 +251,7 @@
+ 		}
+ 	}
+ 
+-	if (Config.hacks.dualshock_init_analog) {
++	if (Config.hacks.dualshock_init_analog && !wiiustation_pad_analog) {   /* WiiUStation: already on (pad.c) */
+ 		// assume the default is off, see LoadPAD1plugin()
+ 		for (i = 0; i < 8; i++)
+ 			padToggleAnalog(i);

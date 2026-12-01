@@ -1,3 +1,4 @@
+#include <SDL2/SDL_system.h>
 /*
  * WiiUStation Wii U - input.
  *
@@ -108,6 +109,7 @@ void wiiu_input_init(void)
 }
 
 static int pointerMenu = 1;
+static int gunMode;
 static OSTime wiiActive;               /* the last time a Wii Remote button was used */
 
 /* the pointer is for the menu: in a game it must not click, and the
@@ -117,6 +119,7 @@ static OSTime wiiActive;               /* the last time a Wii Remote button was 
 void wiiu_input_pointer_menu(int on)
 {
 	pointerMenu = on;
+	if (on) gunMode = 0;
 	if (!on) { wiiu_input_sensor_bar(0); return; }
 	if (cfg.pointer != 1) { wiiu_input_sensor_bar(cfg.pointer); return; }
 	int remote = 0;
@@ -136,6 +139,14 @@ void wiiu_input_sensor_bar(int mode)
 	if (mode == 2) WPADSetSensorBarPosition(WPAD_SENSOR_BAR_POS_BELOW);
 }
 
+/* a light gun game: the Wii Remote's pointer aims, the sensor bar stays on
+ * (the TV's if chosen in the settings, else the GamePad's) */
+void wiiu_input_gun(int on)
+{
+	gunMode = on;
+	wiiu_input_sensor_bar(on ? (cfg.pointer == 2 ? 2 : 1) : 0);
+}
+
 void wiiu_input_shutdown(void)
 {
 	wiiu_input_sensor_bar(0);
@@ -152,6 +163,12 @@ static void update_now(void)
 	/* --- GamePad --- */
 	prev = pads[0].held;
 	if (VPADRead(VPAD_CHAN_0, &vs, 1, &verr) > 0 && verr == VPAD_READ_SUCCESS) {
+		if (video_text_typing()) {
+			/* the Wii U keyboard does not read the GamePad itself: it gets what we read (touch calibrated) */
+			VPADStatus kb = vs;
+			VPADGetTPCalibratedPoint(VPAD_CHAN_0, &kb.tpNormal, &kb.tpNormal);
+			SDL_WiiUSetSWKBDVPAD(&kb);
+		}
 		pads[0].connected = 1;
 		pads[0].kind = PADKIND_GAMEPAD;
 		pads[0].held = map_vpad(vs.hold);
@@ -183,6 +200,7 @@ static void update_now(void)
 		KPADError kerr;
 		uint32_t ext;
 		prev = p->held;
+		p->ir_valid = 0;
 		memset(&ks, 0, sizeof(ks));
 		if (WPADProbe((WPADChan)ch, &ext) != 0) {
 			p->connected = 0;
@@ -191,6 +209,7 @@ static void update_now(void)
 			continue;
 		}
 		if (KPADReadEx((KPADChan)ch, &ks, 1, &kerr) > 0 && kerr == KPAD_ERROR_OK) {
+			if (video_text_typing()) SDL_WiiUSetSWKBDKPAD(ch, &ks);   /* the keyboard also works with a Wii Remote / Pro */
 			if (ks.extensionType == WPAD_EXT_PRO_CONTROLLER) {
 				p->connected = 1;
 				p->kind = PADKIND_PRO;
@@ -292,6 +311,12 @@ static void update_now(void)
 					if (b & WPAD_BUTTON_MINUS) o |= WIIU_BTN_MINUS;
 					if (b & WPAD_BUTTON_HOME)  o |= WIIU_BTN_HOME;
 					if (b & WPAD_BUTTON_A)     o |= WIIU_BTN_TOUCH;
+				}
+				p->ir_valid = gunMode && ks.posValid > 0;
+				if (p->ir_valid) {
+					float px = (ks.pos.x + 1.0f) * 0.5f * 1280.0f, py = (ks.pos.y + 1.0f) * 0.5f * 720.0f;
+					p->ir_x = px < 0 ? 0 : px > 1279 ? 1279 : px;
+					p->ir_y = py < 0 ? 0 : py > 719 ? 719 : py;
 				}
 				p->held = o;
 			}

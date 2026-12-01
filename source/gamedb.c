@@ -11,6 +11,7 @@
 #include <curl/curl.h>
 #include <SDL2/SDL.h>
 #include "platform.h"
+#include "fsutil.h"
 
 #define DB_DIR   WIIU_APP_DIR "/db"
 #define DB_FILE  DB_DIR "/psx.dat"
@@ -35,7 +36,7 @@ static int progress_cb(void *ud, curl_off_t total, curl_off_t now, curl_off_t ut
 	(void)ud; (void)ut; (void)un;
 	dlTotal = (double)total;
 	dlNow = (double)now;
-	return dlCancel ? 1 : 0;              /* nonzero stops the transfer */
+	return dlCancel || app_exiting ? 1 : 0;   /* nonzero stops the transfer */
 }
 
 static int download_thread(void *ud)
@@ -61,14 +62,15 @@ static int download_thread(void *ud)
 	curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);        /* give up after 60 s without data */
 	curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 60L);
 	curl_easy_setopt(c, CURLOPT_MAXFILESIZE, 40L * 1024 * 1024);
-	CURLcode rc = curl_easy_perform(c);
+	CURLcode rc = (CURLcode)net_perform(c, 1);
 	curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
 	curl_easy_cleanup(c);
 	fclose(f);
 	if (dlCancel) { remove(tmp); wlog("game details: download cancelled"); dlState = 3; return 0; }
 	if (rc == CURLE_OK && code == 200) {
-		remove(DB_FILE);
-		if (rename(tmp, DB_FILE) == 0 && gamedb_present()) { wlog("game details downloaded"); dlState = 2; return 0; }
+		/* the old database stays until the new one is in place; a short or empty body is not installed */
+		struct stat st;
+		if (stat(tmp, &st) == 0 && st.st_size > 100000 && wiiu_replace_file(tmp, DB_FILE) && gamedb_present()) { wlog("game details downloaded"); dlState = 2; return 0; }
 	}
 	wlog("game details: download failed (curl %d, http %ld)", (int)rc, code);
 	remove(tmp);

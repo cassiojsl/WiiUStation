@@ -617,3 +617,118 @@
 629|Construction
 630|Tarot
 631|Utilitaire
+632|Couleur du fond
+633|Gris foncé
+634|Noir
+635|Bleu marine
+636|Gris clair
+637|Couleur du fond derrière l'image (Dark frame).
+638|Couleur du fond derrière l'image (Solid frame).
+639|Style du fond
+640|Uni
+641|Dégradé
+642|Uni : une couleur. Dégradé : passe de cette couleur à une teinte plus sombre en bas.
+643|Bleu moyen
+644|Gris moyen
+645|Blanc cassé
+646|Vert doux
+647|Auto (thème)
+648|Animation du fond
+649|Formes
+650|Vagues
+651|Étoiles
+652|Grille néon
+653|Blocs qui tombent
+654|Le fond animé du menu : formes, vagues, étoiles, grille néon, blocs qui tombent ou désactivé. Menu seulement.
+655|RetroAchievements...
+656|Compte
+657|Se connecter...
+658|Se déconnecter
+659|Non connecté
+660|Connexion...
+661|points
+662|Softcore : les états sauvegardés et les cheats fonctionnent toujours.
+663|A : se connecter   B : retour
+664|A : se déconnecter   B : retour
+665|Nom d'utilisateur RetroAchievements
+666|Mot de passe RetroAchievements
+667|Succès débloqué :
+668|Tous les succès de ce jeu sont débloqués !
+669|Connectez-vous à RetroAchievements pour obtenir des succès dans vos jeux.
+670|Jaquette floutée
+671|Visée de la Wiimote : gauche / droite
+672|Visée de la Wiimote : haut / bas
+673|Déplace la visée de la Wiimote sur le côté si les tirs tombent à gauche ou à droite de là où vous visez.
+674|Déplace la visée de la Wiimote vers le haut ou le bas si les tirs tombent au-dessus ou en dessous de là où vous visez.
+675|Cadre uni
+676|Violet foncé
+677|Bordeaux
+678|Marron
+484|Sarcelle
+679|Olive
+479|Rose
+680|Sable
+681|Bleu ciel
+684|Pris en compte au prochain démarrage de WiiUStation.
+685|Crème
+686|Rose clair
+687|Menthe
+688|Lavande
+689|Pêche
+690|Jaune clair
+691|Argent
+278|Blanc
+692|Sauter 1 image
+693|Sauter 2 images
+694|Sauter 3 images
+695|Sauter 4 images
+696|Sauter 5 images
+697|Auto saute des images seulement quand le jeu est trop lent. Sauter 1-5 saute toujours ce nombre d'images après chaque image affichée : plus rapide, mais moins fluide.
+698|Cadre du jeu
+699|Tours
+700|Le fond animé du menu : formes, vagues, étoiles, grille néon, tours ou désactivé. Dans le menu seulement.
+703|Non défini
+709|Moteur vidéo
+710|P.E.Op.S. (sûr)
+711|Unai (plus rapide, expérimental)
+712|Choisit le moteur d'image au lancement du jeu. P.E.Op.S. est le plus sûr. Unai peut être plus rapide mais reste expérimental sur cette console.
+713|Neige
+714|Le fond animé du menu : formes, vagues, neige, grille néon ou désactivé. Menu seulement.
+715|Succès
+716|Débloqué
+717|Ce jeu n'a pas de succès.
+718|%u sur %u débloqués, %u sur %u points
+
+719|Saisissez votre nom d’utilisateur...
+720|Saisissez votre mot de passe...
+721|Réinitialiser tous les réglages...
+722|Réinitialiser tous les réglages ?
+723|Remet tous les réglages par défaut. Le dossier des jeux est conservé. Demande confirmation.
+724|Tous les réglages ont été réinitialisés.
+725|Tous les réglages reviennent à leur valeur par défaut, y compris ceux de chaque jeu.
+726|Le dossier des jeux, les sauvegardes et la connexion RetroAchievements sont conservés.
+727|Ordre
+728|Débloqués d'abord
+729|Verrouillés d'abord
+730|Plus de points d'abord
+731|Moins de points d'abord
+732|Ordre du jeu
+733|Y : changer l'ordre
+734|Softcore uniquement
+735|WiiUStation ne prend en charge que les succès softcore : le mode hardcore n'est pas disponible.
+736|Les sauvegardes d'état et les codes de triche fonctionnent toujours, et vos succès comptent en softcore.
+737|Plus de progression d'abord
+738|Par nom
+739|Impossible de charger votre progression.
+740|%u succès sur %u
+741|Pas encore de jeux PlayStation avec des succès.
+742|Impossible de charger les succès.
+743|Tous les jeux...
+744|Tous les jeux de votre dossier de jeux.
+745|Voir, copier et supprimer les sauvegardes de vos cartes mémoire.
+746|Vos captures d'écran.
+747|Langue, image, son, commandes et plus.
+748|Qui a créé WiiUStation et les projets qu'il utilise.
+749|Ferme WiiUStation et revient au menu Wii U.
+750|Gauche / Droite : catégories   Haut / Bas : éléments
+751|Le fond animé du menu : formes, vagues, neige ou désactivé. Menu seulement.

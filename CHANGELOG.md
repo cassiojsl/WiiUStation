@@ -1,0 +1,43 @@
+# Changelog
+
+## v1.0.5
+
+### New
+- **RetroAchievements** (softcore): log in with your account, see a card with the game and your
+  progress when it starts, and a card with the icon and a chime when you unlock an achievement.
+  A game's list shows the icons, the date and time of each unlock and has five sort orders (Y).
+  The **Achievements** card on the home screen shows your progress in every PlayStation game, and
+  A opens that game's list.
+- **Wii Remote light gun**: aim a Wii Remote at the screen in GunCon / Justifier games (B shoots,
+  A reloads), with Aim X / Y correction.
+- **New borders**: Solid frame (24 colours, solid or gradient), Game bezel (The Bezel Project) and
+  Blurred cover. The Ambient border was removed.
+- **Menu background animations**: shapes, waves and snow, with a themed logo and more cover
+  launch effects. The GamePad touch panel has 7 buttons.
+- **Video renderer** option: P.E.Op.S. or Unai (experimental). Frameskip 1 to 5, V-Sync "Always".
+- **Reset all settings** option.
+- Translations for the new texts (9 languages).
+
+### Changed defaults (new installs and "Reset all settings")
+- Frameskip: Auto. V-Sync: Auto.
+- Border: Solid frame, light grey with a gradient.
+- The DualShock starts in analog mode in games that support it (for example Crash Bandicoot 2).
+
+### Fixed
+- Achievements never triggered on the Wii U: memory reads on big-endian hosts returned 0 (rcheevos).
+- A malformed ISO could make the game ID reader read past the end of a sector.
+- A malformed PBP could make the game ID reader read past its buffer or follow a wrapped offset.
+- An M3U playlist that lists itself, or two that list each other, no longer overflows the stack.
+- Disc image offsets are 64-bit, and a failed memory allocation or a corrupt `ids.txt` no longer
+  crashes the app.
+- Updates and downloads no longer remove the current file before the new one is in place, and a
+  failed replacement puts the old file back. A downloaded update must be a Wii U app (`WUHB`);
+  the game database must be complete before it replaces the old one; a cover that cannot be saved
+  is no longer reported as downloaded.
+
+### Faster
+- The text of the achievement card and of on-screen messages is made once instead of every frame.
+- The game picture uses three textures in turn, so the console does not wait for the GPU before
+  each upload.
+- Achievements load lightly (icons one per frame, only the rows on screen).
+- Nothing is written to the SD card while a game runs.

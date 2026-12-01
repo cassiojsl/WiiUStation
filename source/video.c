@@ -14,6 +14,11 @@
 #include <stdio.h>
 
 #include "platform.h"
+
+/* After "Close" in the HOME Menu the system has already taken the screen away: a frame presented then never
+ * returns, and the Wii U Menu waits for this app forever.  So nothing is presented once the app must quit. */
+#define SDL_RenderPresent(r) do { if (!wiiu_quit) SDL_RenderPresent(r); } while (0)
+#include <sys/stat.h>
 #include "libretro.h"
 
 #define TEX_W 1024
@@ -23,7 +28,13 @@ volatile int wiiu_quit = 0;
 
 static SDL_Window   *window;
 static SDL_Renderer *renderer;
-static SDL_Texture  *frameTex;
+static SDL_Texture  *frameTex;      /* the texture with the latest frame: one of frameRing */
+/* Three textures in turn: SDL's Wii U renderer waits for the GPU to finish with a texture before writing to it
+ * again (WIIU_TextureWaitDone), and with one texture that wait came every frame (~2 ms).  The one written now
+ * was last drawn two frames ago, so the GPU is long done with it. */
+#define FRAME_RING 3
+static SDL_Texture  *frameRing[FRAME_RING];
+static int           frameRingIdx;
 static int           pixfmt = RETRO_PIXEL_FORMAT_RGB565;
 static int           texFmt = -1;
 static int           frameW = 320, frameH = 240;
@@ -70,12 +81,28 @@ static void build_lut(void)
 	}
 }
 
+static void destroy_frame_textures(void)
+{
+	for (int i = 0; i < FRAME_RING; i++) {
+		int dup = 0;
+		for (int j = 0; j < i; j++) if (frameRing[j] == frameRing[i]) dup = 1;
+		if (frameRing[i] && !dup) SDL_DestroyTexture(frameRing[i]);
+	}
+	for (int i = 0; i < FRAME_RING; i++) frameRing[i] = NULL;
+	frameTex = NULL;
+}
+
 static void create_texture(void)
 {
 	if (frameTex) return;
-	frameTex = SDL_CreateTexture(renderer, tex565 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_ARGB8888,
-	                             SDL_TEXTUREACCESS_STREAMING, TEX_W, TEX_H);
-	SDL_SetTextureBlendMode(frameTex, SDL_BLENDMODE_NONE);
+	for (int i = 0; i < FRAME_RING; i++) {
+		frameRing[i] = SDL_CreateTexture(renderer, tex565 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_ARGB8888,
+		                                 SDL_TEXTUREACCESS_STREAMING, TEX_W, TEX_H);
+		if (frameRing[i]) SDL_SetTextureBlendMode(frameRing[i], SDL_BLENDMODE_NONE);
+		else frameRing[i] = i ? frameRing[0] : NULL;      /* out of memory: fewer of them (the old way) */
+	}
+	frameRingIdx = 0;
+	frameTex = frameRing[0];
 	if (!conv) conv = (uint32_t *)SDL_malloc(TEX_W * TEX_H * 4);
 	build_lut();
 	texFmt = 0;
@@ -108,7 +135,7 @@ void video_shutdown(void)
 	if (fpsBig) TTF_CloseFont(fpsBig);
 	if (fpsSmall) TTF_CloseFont(fpsSmall);
 	TTF_Quit();
-	if (frameTex) SDL_DestroyTexture(frameTex);
+	destroy_frame_textures();
 	if (renderer) SDL_DestroyRenderer(renderer);
 	if (window) SDL_DestroyWindow(window);
 	SDL_Quit();
@@ -252,7 +279,7 @@ void video_set_tex565(int on)
 	on = on != 0;
 	if (on == tex565) return;
 	tex565 = on;
-	if (frameTex) { SDL_DestroyTexture(frameTex); frameTex = NULL; }
+	destroy_frame_textures();
 	create_texture();
 }
 
@@ -272,6 +299,10 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 	}
 	SDL_Rect r = { 0, 0, (int)w, (int)h };
 	if (tex565 && pixfmt != RETRO_PIXEL_FORMAT_RGB565) video_set_tex565(0);   /* a 32-bit frame needs the 32-bit texture */
+	if (frameRing[0]) {                 /* the next texture of the ring: the GPU is done with it */
+		frameRingIdx = (frameRingIdx + 1) % FRAME_RING;
+		frameTex = frameRing[frameRingIdx];
+	}
 	const uint64_t c0 = SDL_GetPerformanceCounter();
 	if (tex565 && pixfmt == RETRO_PIXEL_FORMAT_RGB565) {
 		/* the 16-bit frame goes to the texture as it is (no conversion, half the bytes) */
@@ -303,6 +334,99 @@ void video_osd(const char *msg)
 	strncpy(osdMsg, msg, sizeof(osdMsg) - 1);
 	osdMsg[sizeof(osdMsg) - 1] = 0;
 	osdUntil = SDL_GetTicks() + 2500;
+}
+
+static void fill_rrect(int x, int y, int w, int h, int r, SDL_Color c);
+/* a card with an icon over the picture (an achievement was earned) */
+static struct { char title[96], line[160], icon[192]; uint32_t start, until; SDL_Texture *tex; int triedAt;
+                SDL_Texture *txt[2]; int txtW[2], txtH[2], txtReady; } toast;   /* txt: the two lines, made once (not every frame) */
+
+/* the toast's text area and the marquee timing: pause, scroll at 70 px/s, pause */
+#define TOAST_W 600
+#define TOAST_TEXT_W (TOAST_W - 16 - 72 - 16 - 16)
+#define MQ_HOLD 1200
+#define MQ_SPEED 70
+
+void video_toast(const char *title, const char *line, const char *icon)
+{
+	snprintf(toast.title, sizeof(toast.title), "%s", title ? title : "");
+	snprintf(toast.line, sizeof(toast.line), "%s", line ? line : "");
+	snprintf(toast.icon, sizeof(toast.icon), "%s", icon ? icon : "");
+	if (toast.tex) { SDL_DestroyTexture(toast.tex); toast.tex = NULL; }
+	for (int i = 0; i < 2; i++) if (toast.txt[i]) { SDL_DestroyTexture(toast.txt[i]); toast.txt[i] = NULL; }
+	toast.txtReady = 0;
+	toast.triedAt = 0;
+	toast.start = SDL_GetTicks();
+	/* long enough for a text that does not fit to scroll to its end once */
+	uint32_t need = 6000;
+	const char *ls[2] = { toast.title, toast.line };
+	for (int i = 0; i < 2 && osdFont; i++) {
+		int w = 0;
+		if (ls[i][0] && TTF_SizeUTF8(osdFont, ls[i], &w, NULL) == 0 && w > TOAST_TEXT_W) {
+			uint32_t t = MQ_HOLD + (uint32_t)(w - TOAST_TEXT_W) * 1000 / MQ_SPEED + MQ_HOLD + 1500;
+			if (t > need) need = t;
+		}
+	}
+	toast.until = toast.start + need;
+}
+
+static int toast_active(void) { return toast.title[0] && SDL_GetTicks() < toast.until; }
+
+static void draw_toast(void)
+{
+	if (!toast_active() || !osdFont) return;
+	uint32_t now = SDL_GetTicks();
+	/* the icon may still be downloading: look again every half second */
+	if (!toast.tex && toast.icon[0] && now - (uint32_t)toast.triedAt > 500) {
+		struct stat st;
+		toast.triedAt = (int)now;
+		if (stat(toast.icon, &st) == 0 && st.st_size > 0) {
+			SDL_Surface *sf = IMG_Load(toast.icon);
+			if (sf) { toast.tex = SDL_CreateTextureFromSurface(renderer, sf); SDL_FreeSurface(sf); }
+		}
+	}
+	const int x = 36, h = 104, y = 720 - 36 - h, w = TOAST_W, pad = 16, ic = 72;
+	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+	fill_rrect(x, y, w, h, 18, (SDL_Color){ 12, 14, 20, 225 });
+	int tx = x + pad;
+	if (toast.tex) {
+		SDL_Rect d = { x + pad, y + (h - ic) / 2, ic, ic };
+		SDL_RenderCopy(renderer, toast.tex, NULL, &d);
+		tx += ic + pad;
+	}
+	SDL_Color white = { 255, 255, 255, 255 }, gold = { 255, 205, 90, 255 };
+	const char *lines[2] = { toast.title, toast.line };
+	SDL_Color cols[2] = { white, gold };
+	SDL_Rect clip = { tx, y, x + w - pad - tx, h };
+	SDL_RenderSetClipRect(renderer, &clip);
+	if (!toast.txtReady) {          /* the text is made once per card: drawing it every frame cost several ms */
+		toast.txtReady = 1;
+		for (int i = 0; i < 2; i++) {
+			if (!lines[i][0]) continue;
+			SDL_Surface *sf = TTF_RenderUTF8_Blended(osdFont, lines[i], cols[i]);
+			if (!sf) continue;
+			toast.txt[i] = SDL_CreateTextureFromSurface(renderer, sf);
+			toast.txtW[i] = sf->w;
+			toast.txtH[i] = sf->h;
+			SDL_FreeSurface(sf);
+		}
+	}
+	for (int i = 0; i < 2; i++) {
+		if (!toast.txt[i]) continue;
+		struct { int w, h; } sfv = { toast.txtW[i], toast.txtH[i] }, *sf = &sfv;
+		SDL_Texture *t = toast.txt[i];
+		/* too long for the card: it scrolls (marquee), each line on the toast's clock */
+		int room = x + w - pad - tx, off = 0;
+		if (sf->w > room) {
+			int over = sf->w - room;
+			uint32_t run = (uint32_t)over * 1000 / MQ_SPEED, cyc = MQ_HOLD + run + MQ_HOLD;
+			uint32_t t = (now - toast.start) % cyc;
+			off = t < MQ_HOLD ? 0 : t < MQ_HOLD + run ? (int)((t - MQ_HOLD) * MQ_SPEED / 1000) : over;
+		}
+		SDL_Rect d = { tx - off, y + 14 + i * 40, sf->w, sf->h };
+		SDL_RenderCopy(renderer, t, NULL, &d);
+	}
+	SDL_RenderSetClipRect(renderer, NULL);
 }
 
 static int fpsValue = -1, fpsDrawn = -2, fpsTarget = 60;
@@ -422,19 +546,31 @@ static void fill_rrect(int x, int y, int w, int h, int r, SDL_Color c)
 	SDL_RenderGeometry(renderer, NULL, v, n, idx, m);
 }
 
+/* a message over the picture; its texture is kept while the text stays the same (making it every frame cost
+ * a few ms of each frame while a message was shown) */
 static void draw_text(int x, int y, const char *s, SDL_Color c)
 {
+	static SDL_Texture *t;
+	static char cached[160];
+	static SDL_Color cc;
+	static int w, h;
 	if (!osdFont || !s || !*s) return;
-	SDL_Surface *surf = TTF_RenderUTF8_Blended(osdFont, s, c);
-	if (!surf) return;
-	SDL_Texture *t = SDL_CreateTextureFromSurface(renderer, surf);
-	SDL_Rect dst = { x, y, surf->w, surf->h };
+	if (!t || strcmp(cached, s) || cc.r != c.r || cc.g != c.g || cc.b != c.b || cc.a != c.a) {
+		if (t) { SDL_DestroyTexture(t); t = NULL; }
+		SDL_Surface *surf = TTF_RenderUTF8_Blended(osdFont, s, c);
+		if (!surf) return;
+		t = SDL_CreateTextureFromSurface(renderer, surf);
+		w = surf->w;
+		h = surf->h;
+		SDL_FreeSurface(surf);
+		snprintf(cached, sizeof(cached), "%s", s);
+		cc = c;
+		if (!t) return;
+	}
+	SDL_Rect dst = { x, y, w, h };
 	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-	fill_rrect(x - 16, y - 8, surf->w + 32, surf->h + 16, (surf->h + 16) / 2,
-	           (SDL_Color){ 12, 14, 20, 200 });
+	fill_rrect(x - 16, y - 8, w + 32, h + 16, (h + 16) / 2, (SDL_Color){ 12, 14, 20, 200 });
 	SDL_RenderCopy(renderer, t, NULL, &dst);
-	SDL_DestroyTexture(t);
-	SDL_FreeSurface(surf);
 }
 
 /* FPS badge: a dark pill with a coloured dot (green = full speed,
@@ -606,7 +742,8 @@ static SDL_Texture *custom_bezel(void)
 /* built-in bezels: content/bezels/<file>.png, 1280x720 with a 960x720 hole */
 static const struct { int id; const char *name, *file; } BEZELS[] = {
 	{ BEZEL_OFF,       "Off",          NULL },
-	{ BEZEL_AMBIENT,   "Ambient",      NULL },
+	{ BEZEL_SHADOW,    "Solid frame",  NULL },
+	{ BEZEL_GAME,      "Game bezel",   NULL },
 	{ BEZEL_TUBETV,    "Tube TV",      "tubetv" },
 	{ BEZEL_CLASSICTV, "Classic TV",   "classictv" },
 	{ BEZEL_TV,        "Retro TV",     "tv" },
@@ -685,37 +822,65 @@ static void draw_ambient(const SDL_Rect *src, const SDL_Rect *dst)
 	/* The frame itself, blown up past the screen edges: the bilinear
 	 * upscale of a 320x240 image is naturally very soft. Darkened. */
 	if (dst->x <= 0 && dst->y <= 0) return;
-	SDL_Rect s = { src->x + src->w / 8, src->y + src->h / 8, src->w * 3 / 4, src->h * 3 / 4 };
-	SDL_Rect full = { -160, -90, 1600, 900 };
+	/* The picture, blurred, spread around the real picture (its edge colours continue
+	 * outwards) and fading to black with the distance: like light spilling from the screen. */
+	SDL_Rect s = *src;
+	int ex = dst->w / 4, ey = dst->h / 4;
+	SDL_Rect O = { dst->x - ex, dst->y - ey, dst->w + 2 * ex, dst->h + 2 * ey };
 	SDL_SetTextureScaleMode(frameTex, SDL_ScaleModeLinear);
-	/* a strong blur: shrink the picture to a few dozen pixels, then stretch
-	 * that back over the screen (linear filtering does the rest) */
+	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+	SDL_RenderFillRect(renderer, NULL);
 	if (!ambTex) {
 		ambTex = SDL_CreateTexture(renderer, native_format(), SDL_TEXTUREACCESS_TARGET, 64, 64);
 		if (ambTex) SDL_SetTextureScaleMode(ambTex, SDL_ScaleModeLinear);
 	}
 	if (ambTex) {
-		SDL_Texture *prev = SDL_GetRenderTarget(renderer);
-		SDL_Rect tiny = { 0, 0, 32, 24 };
-		SDL_SetRenderTarget(renderer, ambTex);
-		SDL_RenderSetLogicalSize(renderer, 0, 0);
-		SDL_RenderCopy(renderer, frameTex, &s, &tiny);
-		SDL_SetRenderTarget(renderer, prev);
-		SDL_RenderSetLogicalSize(renderer, 1280, 720);
-		SDL_Rect in = { 1, 1, 30, 22 };          /* away from the edge texels */
+		/* switching the render target is costly on the Wii U: the blurred copy is made every 4th frame
+		 * (15 times a second is plenty for a soft glow) and drawn from the small texture the rest of the time */
+		static unsigned ambFrame;
+		static int ambReady;
+		if (!ambReady || (ambFrame++ & 3) == 0) {
+			SDL_Texture *prev = SDL_GetRenderTarget(renderer);
+			SDL_Rect tiny = { 0, 0, 24, 18 };           /* a strong blur */
+			SDL_SetRenderTarget(renderer, ambTex);
+			SDL_RenderSetLogicalSize(renderer, 0, 0);
+			SDL_RenderCopy(renderer, frameTex, &s, &tiny);
+			SDL_SetRenderTarget(renderer, prev);
+			SDL_RenderSetLogicalSize(renderer, 1280, 720);
+			ambReady = 1;
+		}
+		SDL_Rect in = { 1, 1, 22, 16 };             /* away from the edge texels */
 		SDL_SetTextureBlendMode(ambTex, SDL_BLENDMODE_NONE);
-		SDL_RenderCopy(renderer, ambTex, &in, &full);
+		SDL_RenderCopy(renderer, ambTex, &in, &O);
 	} else {
-		SDL_RenderCopy(renderer, frameTex, &s, &full);
+		SDL_RenderCopy(renderer, frameTex, &s, &O);
 	}
 	lastFilter = -1;
+	/* black fades in from the picture's edge (a little dimmed) to the end of the glow (black) */
 	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 175);
-	SDL_RenderFillRect(renderer, NULL);
+	{
+		SDL_Color co = { 0, 0, 0, 255 }, ci = { 0, 0, 0, 90 };
+		float ox[4] = { O.x, O.x + O.w, O.x + O.w, O.x }, oy[4] = { O.y, O.y, O.y + O.h, O.y + O.h };
+		float ix[4] = { dst->x, dst->x + dst->w, dst->x + dst->w, dst->x };
+		float iy[4] = { dst->y, dst->y, dst->y + dst->h, dst->y + dst->h };
+		SDL_Vertex v[8];
+		for (int i = 0; i < 4; i++) {
+			v[i].position.x = ox[i]; v[i].position.y = oy[i]; v[i].color = co; v[i].tex_coord.x = v[i].tex_coord.y = 0;
+			v[4 + i].position.x = ix[i]; v[4 + i].position.y = iy[i]; v[4 + i].color = ci; v[4 + i].tex_coord.x = v[4 + i].tex_coord.y = 0;
+		}
+		int idx[24];
+		for (int i = 0; i < 4; i++) {
+			int j = (i + 1) & 3, k = i * 6;
+			idx[k] = i; idx[k + 1] = j; idx[k + 2] = 4 + i;
+			idx[k + 3] = j; idx[k + 4] = 4 + j; idx[k + 5] = 4 + i;
+		}
+		SDL_RenderGeometry(renderer, NULL, v, 8, idx, 24);
+	}
 	/* soft shadow around the game picture */
 	for (int i = 1; i <= 6; i++) {
 		SDL_Rect sh = { dst->x - i * 3, dst->y - i * 3, dst->w + i * 6, dst->h + i * 6 };
-		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 30);
+		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 22);
 		SDL_RenderFillRect(renderer, &sh);
 	}
 }
@@ -848,12 +1013,60 @@ void video_draw_game(int dim)
 	SDL_RenderClear(renderer);
 	if (!haveFrame) return;
 
+	const int bz = cfg.aspect == WIIU_ASPECT_STRETCH ? BEZEL_OFF : cfg.bezel;   /* stretched to the whole screen: no border at all */
 	SDL_Rect src, dst;
 	crop_rect(&src);
 	compute_dest(&dst, &src);
+	SDL_Texture *gbTex = NULL;
+	if (bz == BEZEL_GAME) {            /* the game's own bezel: the picture goes in its window */
+		int gx, gy, gw, gh;
+		gbTex = (SDL_Texture *)gbezel_get(renderer, &gx, &gy, &gw, &gh);
+		if (gbTex && dst.w > 0 && dst.h > 0) {
+			float s = (float)gw / dst.w < (float)gh / dst.h ? (float)gw / dst.w : (float)gh / dst.h;
+			dst.w = (int)(dst.w * s); dst.h = (int)(dst.h * s);
+			dst.x = gx + (gw - dst.w) / 2; dst.y = gy + (gh - dst.h) / 2;
+		}
+	}
 	lastSrc = src;
 	lastDst = dst;
-	if (cfg.bezel == BEZEL_AMBIENT) draw_ambient(&src, &dst);
+	if (bz == BEZEL_AMBIENT) draw_ambient(&src, &dst);
+	if (bz == BEZEL_SHADOW || (bz == BEZEL_GAME && !gbTex)) {   /* no bezel (yet): a solid frame */
+		/* dark grey around the picture, and a short soft shadow under its edges */
+		static const SDL_Color bgc[8] = {
+			{ 26, 26, 30, 255 }, { 0, 0, 0, 255 }, { 14, 22, 46, 255 }, { 72, 72, 78, 255 },
+			{ 40, 92, 170, 255 }, { 150, 150, 156, 255 }, { 232, 230, 224, 255 }, { 52, 130, 100, 255 } };
+		/* automatic: a dark shade of the menu's theme colour (same order as THEME_*) */
+		static const SDL_Color themeBg[THEME_COUNT] = {
+			{ 14, 22, 46, 255 }, { 32, 18, 50, 255 }, { 50, 18, 36, 255 }, { 50, 16, 18, 255 }, { 52, 30, 14, 255 },
+			{ 48, 38, 12, 255 }, { 16, 44, 24, 255 }, { 12, 44, 46, 255 }, { 30, 30, 32, 255 } };
+		/* 9..16: more colours (8 is the automatic one) */
+		static const SDL_Color extra[16] = {
+			{ 44, 26, 78, 255 }, { 88, 26, 44, 255 }, { 74, 50, 32, 255 }, { 22, 84, 88, 255 },
+			{ 70, 78, 36, 255 }, { 204, 112, 154, 255 }, { 212, 192, 152, 255 }, { 132, 182, 232, 255 },
+			{ 240, 234, 214, 255 }, { 236, 196, 214, 255 }, { 190, 230, 208, 255 }, { 206, 196, 236, 255 },
+			{ 244, 208, 176, 255 }, { 244, 236, 170, 255 }, { 200, 204, 210, 255 }, { 245, 245, 245, 255 } };
+		const SDL_Color bg = cfg.bezel_bg == 8 ? themeBg[cfg.theme >= 0 && cfg.theme < THEME_COUNT ? cfg.theme : 0]
+		                   : cfg.bezel_bg > 8 ? extra[(cfg.bezel_bg - 9) & 15] : bgc[cfg.bezel_bg & 7];
+		SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+		if (cfg.bezel_grad) {      /* the colour at the top, half of it at the bottom */
+			SDL_Color low = { (Uint8)(bg.r / 2), (Uint8)(bg.g / 2), (Uint8)(bg.b / 2), 255 };
+			SDL_Vertex g[4] = {
+				{ { 0, 0 }, bg, { 0, 0 } }, { { 1280, 0 }, bg, { 0, 0 } },
+				{ { 1280, 720 }, low, { 0, 0 } }, { { 0, 720 }, low, { 0, 0 } },
+			};
+			int gi[6] = { 0, 1, 2, 0, 2, 3 };
+			SDL_RenderGeometry(renderer, NULL, g, 4, gi, 6);
+		} else {
+			SDL_SetRenderDrawColor(renderer, bg.r, bg.g, bg.b, 255);
+			SDL_RenderFillRect(renderer, NULL);
+		}
+		SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 42);
+		for (int i = 1; i <= 4; i++) {
+			SDL_Rect sh = { dst.x - i * 2, dst.y + i, dst.w + i * 4, dst.h + i * 4 };
+			SDL_RenderFillRect(renderer, &sh);
+		}
+	}
 
 	/* CRT curve: draw the picture into fxTex first, then bend it */
 	int curve = cfg.fx == FX_CURVE;
@@ -872,11 +1085,9 @@ void video_draw_game(int dim)
 	if (cfg.filter == WIIU_FILTER_SHARP_BILINEAR) {
 		draw_sharp_bilinear(&src, &dst);
 	} else {
-		if (lastFilter != cfg.filter) {
-			SDL_SetTextureScaleMode(frameTex, cfg.filter == WIIU_FILTER_NEAREST ?
-			                        SDL_ScaleModeNearest : SDL_ScaleModeLinear);
-			lastFilter = cfg.filter;
-		}
+		/* set every time: the textures of the ring take turns (it only fills in a sampler) */
+		SDL_SetTextureScaleMode(frameTex, cfg.filter == WIIU_FILTER_NEAREST ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+		lastFilter = cfg.filter;
 		SDL_RenderCopy(renderer, frameTex, &src, &dst);
 	}
 
@@ -921,11 +1132,13 @@ void video_draw_game(int dim)
 		SDL_SetRenderDrawColor(renderer, 255, 60, 60, 255);
 		SDL_RenderFillRects(renderer, hl, 4);
 	}
-	if (cfg.bezel == BEZEL_CUSTOM) {
+	if (gbTex) {
+		SDL_RenderCopy(renderer, gbTex, NULL, NULL);
+	} else if (bz == BEZEL_CUSTOM) {
 		SDL_Texture *b = custom_bezel();
 		if (b) SDL_RenderCopy(renderer, b, NULL, NULL);
-	} else if (cfg.bezel >= BEZEL_TV) {
-		draw_builtin_bezel(cfg.bezel, &dst);
+	} else if (bz >= BEZEL_TV && bz != BEZEL_SHADOW && bz != BEZEL_GAME) {
+		draw_builtin_bezel(bz, &dst);
 	}
 	if (dim) {
 		SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -1029,7 +1242,10 @@ int video_screen_modes_ok(void)
 void video_set_vsync(int on)
 {
 	static int cur = -1;
-	if (on != cur) { SDL_RenderSetVSync(renderer, on); cur = on; }
+	if (on != cur) {
+		SDL_RenderSetVSync(renderer, on);
+		cur = on;
+	}
 }
 
 void video_set_ingame(int on)
@@ -1049,11 +1265,13 @@ static void set_targets(Uint32 extra)
 /* control panel (GamePad screen while the game is on the TV) */
 static int panelSlot, panelFF, panelPaused;
 static char panelGame[64];
-static const struct { int action; const char *label; } PANEL[8] = {
+#define PANEL_N 7
+static const struct { int action; const char *label; } PANEL[PANEL_N] = {
 	{ HK_SAVE, "Save state" }, { HK_LOAD, "Load state" }, { HK_SLOTDOWN, "Slot -" }, { HK_SLOTUP, "Slot +" },
-	{ HK_SHOT, "Screenshot" }, { HK_FFWD, "Fast forward" }, { HK_PAUSE, "Pause" }, { PANEL_MENU, "Menu" },
+	{ HK_SHOT, "Screenshot" }, { HK_PAUSE, "Pause" }, { PANEL_MENU, "Menu" },
 };
-#define PANEL_BTN(i, r) SDL_Rect r = { 40 + ((i) % 4) * 305, 400 + ((i) / 4) * 150, 285, 130 }
+/* 4 buttons on the first row, 3 centred on the second */
+#define PANEL_BTN(i, r) SDL_Rect r = { 40 + ((i) % 4) * 305 + ((i) >= 4 ? 152 : 0), 400 + ((i) / 4) * 150, 285, 130 }
 
 void video_panel_state(int slot, int ff, int paused, const char *game)
 {
@@ -1065,7 +1283,7 @@ void video_panel_state(int slot, int ff, int paused, const char *game)
 
 int video_panel_hit(int x, int y)
 {
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < PANEL_N; i++) {
 		PANEL_BTN(i, r);
 		if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return PANEL[i].action;
 	}
@@ -1149,11 +1367,11 @@ static void draw_panel(void)
 		panel_line(0, 60, 60, panelGame);
 		snprintf(t, sizeof(t), tr("Quick slot: %d"), panelSlot);
 		panel_line(1, 60, 140, t);
-		panel_line(2, 60, 220, panelPaused ? tr("Paused") : panelFF ? tr(">> Fast forward") : " ");
+		panel_line(2, 60, 220, panelPaused ? tr("Paused") : " ");
 		panel_line(3, 60, 300, osd ? osdMsg : " ");
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < PANEL_N; i++) {
 			PANEL_BTN(i, r);
-			int on = (PANEL[i].action == HK_FFWD && panelFF) || (PANEL[i].action == HK_PAUSE && panelPaused);
+			int on = PANEL[i].action == HK_PAUSE && panelPaused;
 			SDL_Color c = on ? (SDL_Color){ 0, 140, 220, 255 } :
 			              PANEL[i].action == PANEL_MENU ? (SDL_Color){ 60, 40, 90, 255 } : (SDL_Color){ 30, 40, 72, 255 };
 			fill_rrect(r.x, r.y, r.w, r.h, 22, c);
@@ -1179,7 +1397,8 @@ void video_present(void)
 	}
 	SDL_Color white = { 255, 255, 255, 255 };
 	if (cfg.show_fps) draw_fps();
-	if (osdMsg[0] && SDL_GetTicks() < osdUntil) draw_text(36, 720 - 56, osdMsg, white);
+	if (toast_active()) draw_toast();
+	else if (osdMsg[0] && SDL_GetTicks() < osdUntil) draw_text(36, 720 - 56, osdMsg, white);
 
 	int mode = ingame && video_screen_modes_ok() ? cfg.drc : DRC_MIRROR;
 	switch (mode) {
@@ -1236,6 +1455,12 @@ int video_text_poll(char *buf, size_t n)
 }
 
 int video_text_active(void) { return SDL_IsTextInputActive(); }
+
+/* the Wii U keyboard is on screen (closing it with its Cancel button leaves SDL's text input on) */
+int video_text_shown(void) { return SDL_IsScreenKeyboardShown(window) ? 1 : 0; }
+
+/* our keyboard prompt is open (SDL's text input is on all the time, so it cannot tell this) */
+int video_text_typing(void) { return textState == 1; }
 
 void video_text_end(void)
 {

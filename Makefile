@@ -25,7 +25,8 @@ include $(DEVKITPRO)/wut/share/wut_rules
 
 TARGET		:=	WiiUStation
 BUILD		:=	build
-SOURCES		:=	source source/libfat
+RC_DIR		:=	vendor/rcheevos
+SOURCES		:=	source source/libfat $(RC_DIR)/src/api $(RC_DIR)/src/client $(RC_DIR)/src/hash $(RC_DIR)/src/runtime $(RC_DIR)/src/util
 CORE_DIR	:=	$(TOPDIR)/vendor/pcsx_rearmed
 CORE_LIB	:=	$(CORE_DIR)/pcsx_rearmed_libretro_wiiu.a
 CORE_PATCHES	:=	$(sort $(wildcard $(TOPDIR)/patches/*.patch))
@@ -34,10 +35,11 @@ CORE_PATCHES	:=	$(sort $(wildcard $(TOPDIR)/patches/*.patch))
 #  - Lightrec dynarec (default for platform=wiiu), code buffer = codegen area
 #  - gpulib + P.E.Op.S. soft renderer (big-endian safe; the official Wii/Wii U
 #    builds use it too), optional threaded GPU and SPU (cores 2 and 0)
-CORE_FLAGS	:=	platform=wiiu USE_ASYNC_GPU=1 USE_ASYNC_SPU=1 BUILTIN_GPU=peops
+CORE_FLAGS	:=	platform=wiiu USE_ASYNC_GPU=1 USE_ASYNC_SPU=1 USE_ASYNC_CDROM=1 BUILTIN_GPU=both
 CORE_CC		:=	$(DEVKITPPC)/bin/powerpc-eabi-gcc -DWIIU -I$(DEVKITPRO)/wut/include \
 			-Wno-error=int-conversion -Wno-error=incompatible-pointer-types \
 			-Wno-error=implicit-function-declaration
+CORE_CXX	:=	$(DEVKITPPC)/bin/powerpc-eabi-g++ -DWIIU -I$(DEVKITPRO)/wut/include -fno-exceptions -fno-rtti
 
 # version shown in the app and compared with GitHub releases: the git tag
 # (v1.2.0), or tag-commits-hash between releases
@@ -45,7 +47,8 @@ APP_VERSION	?=	$(shell git describe --tags --always 2>/dev/null || echo dev)
 export APP_VERSION
 
 CFLAGS		:=	-std=gnu11 -O2 -Wall -Wno-unused -ffunction-sections -fdata-sections \
-			$(MACHDEP) -D__WIIU__ $(INCLUDE) -DAPP_VERSION=\"$(APP_VERSION)\"
+			$(MACHDEP) -D__WIIU__ $(INCLUDE) -DAPP_VERSION=\"$(APP_VERSION)\" \
+			-DRC_NO_THREADS=1 -DRC_CLIENT_SUPPORTS_HASH=1 -DRC_HASH_NO_ENCRYPTED -DRC_HASH_NO_ZIP -DRC_HASH_NO_ROM
 CXXFLAGS	:=	$(CFLAGS)
 LDFLAGS		=	$(ARCH) $(RPXSPECS) $(MACHDEP) -Wl,--gc-sections -Wl,-Map,$(notdir $*.map)
 
@@ -66,7 +69,7 @@ export OFILES	:=	$(CFILES:.c=.o)
 export LD	:=	$(CC)
 export INCLUDE	:=	$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
 			-I$(PORTLIBS_PATH)/wiiu/include/SDL2 \
-			-I$(CURDIR)/source -I$(CURDIR)/source/libfat -I$(CORE_DIR)/deps/libretro-common/include -I$(CORE_DIR)/deps/libchdr/include
+			-I$(CURDIR)/source -I$(CURDIR)/source/libfat -I$(CURDIR)/vendor/rcheevos/include -I$(CURDIR)/vendor/rcheevos/src -I$(CORE_DIR)/deps/libretro-common/include -I$(CORE_DIR)/deps/libchdr/include
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
 .PHONY: all clean core $(BUILD)
@@ -80,7 +83,7 @@ core:
 		if git -C $(CORE_DIR) apply --reverse --check $$p 2>/dev/null; then :; \
 		else echo "applying $$(basename $$p)"; git -C $(CORE_DIR) apply $$p || exit 1; fi; \
 	done
-	@$(MAKE) --no-print-directory -C $(CORE_DIR) -f Makefile.libretro $(CORE_FLAGS) CC="$(CORE_CC)"
+	@$(MAKE) --no-print-directory -C $(CORE_DIR) -f Makefile.libretro $(CORE_FLAGS) CC="$(CORE_CC)" CXX="$(CORE_CXX)"
 
 $(BUILD): core
 	@[ -d $@ ] || mkdir -p $@

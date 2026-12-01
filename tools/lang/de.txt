@@ -617,3 +617,118 @@
 629|Bauen
 630|Tarot
 631|Hilfsprogramm
+632|Hintergrundfarbe
+633|Dunkelgrau
+634|Schwarz
+635|Marineblau
+636|Hellgrau
+637|Hintergrundfarbe hinter dem Bild (Dark frame).
+638|Hintergrundfarbe hinter dem Bild (Solid frame).
+639|Hintergrundstil
+640|Einfarbig
+641|Verlauf
+642|Einfarbig: eine Farbe. Verlauf: von dieser Farbe zu einem dunkleren Ton unten.
+643|Mittelblau
+644|Mittelgrau
+645|Gebrochenes Weiß
+646|Sanftes Grün
+647|Automatisch (Thema)
+648|Hintergrundanimation
+649|Formen
+650|Wellen
+651|Sterne
+652|Neon-Gitter
+653|Fallende Blöcke
+654|Der bewegte Hintergrund des Menüs: Formen, Wellen, Sterne, Neon-Gitter, fallende Blöcke oder aus. Nur im Menü.
+655|RetroAchievements...
+656|Konto
+657|Anmelden...
+658|Abmelden
+659|Nicht angemeldet
+660|Verbinde...
+661|Punkte
+662|Softcore: Savestates und Cheats funktionieren weiter.
+663|A: anmelden   B: zurück
+664|A: abmelden   B: zurück
+665|RetroAchievements-Benutzername
+666|RetroAchievements-Passwort
+667|Erfolg freigeschaltet:
+668|Alle Erfolge dieses Spiels freigeschaltet!
+669|Melde dich bei RetroAchievements an, um Erfolge in deinen Spielen zu sammeln.
+670|Unscharfes Cover
+671|Wii-Remote-Zielen: links / rechts
+672|Wii-Remote-Zielen: oben / unten
+673|Verschiebt das Zielen der Wii Remote seitlich, wenn die Schüsse links oder rechts von der Zielstelle landen.
+674|Verschiebt das Zielen der Wii Remote nach oben oder unten, wenn die Schüsse über oder unter der Zielstelle landen.
+675|Einfarbiger Rahmen
+676|Dunkellila
+677|Weinrot
+678|Braun
+484|Petrol
+679|Oliv
+479|Rosa
+680|Sand
+681|Himmelblau
+684|Gilt beim nächsten Start von WiiUStation.
+685|Creme
+686|Hellrosa
+687|Mint
+688|Lavendel
+689|Pfirsich
+690|Hellgelb
+691|Silber
+278|Weiß
+692|1 Bild überspringen
+693|2 Bilder überspringen
+694|3 Bilder überspringen
+695|4 Bilder überspringen
+696|5 Bilder überspringen
+697|Auto überspringt Bilder nur, wenn das Spiel zu langsam ist. Überspringen 1-5 lässt nach jedem gezeichneten Bild immer so viele aus: schneller, aber ruckeliger.
+698|Spielrahmen
+699|Türme
+700|Der animierte Menühintergrund: Formen, Wellen, Sterne, Neongitter, Türme oder aus. Nur im Menü.
+703|Nicht festgelegt
+709|Video-Renderer
+710|P.E.Op.S. (sicher)
+711|Unai (schneller, experimentell)
+712|Wählt beim Spielstart den Bild-Renderer. P.E.Op.S. ist der sichere. Unai kann schneller sein, ist auf dieser Konsole aber experimentell.
+713|Schnee
+714|Der bewegte Hintergrund des Menüs: Formen, Wellen, Schnee, Neon-Gitter oder aus. Nur im Menü.
+715|Erfolge
+716|Freigeschaltet
+717|Für dieses Spiel gibt es keine Erfolge.
+718|%u von %u freigeschaltet, %u von %u Punkten
+
+719|Gib deinen Benutzernamen ein...
+720|Gib dein Passwort ein...
+721|Alle Einstellungen zurücksetzen...
+722|Alle Einstellungen zurücksetzen?
+723|Setzt alle Einstellungen auf die Standardwerte zurück. Der Spieleordner bleibt erhalten. Fragt vorher nach.
+724|Alle Einstellungen wurden zurückgesetzt.
+725|Alle Einstellungen werden auf den Standard zurückgesetzt, auch die einzelner Spiele.
+726|Spieleordner, Spielstände und RetroAchievements-Anmeldung bleiben erhalten.
+727|Reihenfolge
+728|Freigeschaltete zuerst
+729|Gesperrte zuerst
+730|Meiste Punkte zuerst
+731|Wenigste Punkte zuerst
+732|Reihenfolge des Spiels
+733|Y: Reihenfolge ändern
+734|Nur Softcore
+735|WiiUStation unterstützt nur Softcore-Erfolge: Der Hardcore-Modus ist nicht verfügbar.
+736|Speicherstände und Cheats funktionieren weiter, und deine Erfolge zählen als Softcore.
+737|Meister Fortschritt zuerst
+738|Nach Name
+739|Dein Fortschritt konnte nicht geladen werden.
+740|%u von %u Erfolgen
+741|Noch keine PlayStation-Spiele mit Erfolgen.
+742|Die Erfolge konnten nicht geladen werden.
+743|Alle Spiele...
+744|Alle Spiele in deinem Spieleordner.
+745|Spielstände auf deinen Memory Cards ansehen, kopieren und löschen.
+746|Deine Screenshots.
+747|Sprache, Bild, Ton, Steuerung und mehr.
+748|Wer WiiUStation gemacht hat und welche Projekte es nutzt.
+749|Schließt WiiUStation und kehrt zum Wii U-Menü zurück.
+750|Links / Rechts: Kategorien   Oben / Unten: Einträge
+751|Der bewegte Hintergrund des Menüs: Formen, Wellen, Schnee oder aus. Nur im Menü.

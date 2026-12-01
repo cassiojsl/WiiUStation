@@ -114,14 +114,14 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "dynarec",    &cfg.dynarec,    0, 1 },
 	{ "gpu_thread", &cfg.gpu_thread, 0, 1 },
 	{ "spu_thread", &cfg.spu_thread, 0, 1 },
-	{ "frameskip",  &cfg.frameskip,  0, 1 },
+	{ "frameskip",  &cfg.frameskip,  0, 6 },
 	{ "show_fps",   &cfg.show_fps,   0, 2 },
 	{ "games_src",  &cfg.games_src,  0, 2 },
 	{ "games_chosen", &cfg.games_chosen, 0, 1 },
 	{ "aspect",     &cfg.aspect,     0, 3 },
 	{ "filter",     &cfg.filter,     0, 2 },
 	{ "fx",         &cfg.fx,         0, FX_COUNT - 1 },
-	{ "vsync",      &cfg.vsync,      0, 1 },
+	{ "vsync",      &cfg.vsync,      0, 2 },
 	{ "drc",        &cfg.drc,        0, DRC_COUNT - 1 },
 	{ "widescreen", &cfg.widescreen, 0, 1 },
 	{ "gyroaim",    &cfg.gyroaim,    0, 1 },
@@ -134,6 +134,8 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "analog",     &cfg.analog,     -1, PAD_COUNT - 1 },
 	{ "analog2",    &cfg.analog2,    -1, PAD_NEGCON },
 	{ "deadzone",   &cfg.deadzone,   0, 6 },
+	{ "aimx",       &cfg.aimx,       -15, 15 },
+	{ "aimy",       &cfg.aimy,       -15, 15 },
 	{ "multitap",   &cfg.multitap,   0, 1 },
 	{ "hires_fast", &cfg.hires_fast, 0, 2 },
 	{ "menumusic",  &cfg.menumusic,  0, 1 },
@@ -147,6 +149,9 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "rumble",     &cfg.rumble,     0, 1 },
 	{ "audio",      &cfg.audio,      0, 1 },
 	{ "bezel",      &cfg.bezel,      0, BEZEL_COUNT - 1 },
+	{ "bezel_bg",   &cfg.bezel_bg,   0, 24 },
+	{ "bezel_grad", &cfg.bezel_grad, 0, 1 },
+	{ "bg_anim",    &cfg.bg_anim,    0, 5 },
 	{ "view",       &cfg.view,       0, 4 },
 	{ "cover3d",    &cfg.cover3d,    0, 1 },
 	{ "sort",       &cfg.sort,       0, 2 },
@@ -171,6 +176,9 @@ typedef struct {
 
 #define OFFON  { "disabled", "enabled" }, { "Off", "On" }
 static const coreopt_t COREOPT[] = {
+	{ "gpu_plugin", "Video renderer", "Picture",
+	  "Picks the picture renderer when a game starts. P.E.Op.S. is the safe one. Unai can be faster but is experimental on this console.", 2, 0,
+	  { "peops", "unai" }, { "P.E.Op.S. (safe)", "Unai (faster, experimental)" } },
 	{ "psxclock", "PS1 CPU clock", "Speed",
 	  "Higher removes slowdowns the real console had. Auto is safest.", 7, 0,
 	  { "auto", "50", "57", "65", "75", "85", "100" },
@@ -343,7 +351,7 @@ static void settings_defaults(void)
 	cfg.dynarec = 1;
 	cfg.gpu_thread = 1;   /* renderer on core 2 */
 	cfg.spu_thread = 0;   /* off: sound was lost with Lightrec + SPU thread */
-	cfg.frameskip = 0;
+	cfg.frameskip = 1;     /* Auto: skips a frame only when the game is late (the sound does not break) */
 	cfg.show_fps = 0;
 	cfg.aspect = WIIU_ASPECT_4_3;
 	cfg.filter = WIIU_FILTER_SHARP_BILINEAR;   /* Sharp smooth */
@@ -366,11 +374,14 @@ static void settings_defaults(void)
 	cfg.ffspeed = 3;
 	cfg.rumble = 1;
 	cfg.audio = 1;
-	cfg.bezel = BEZEL_AMBIENT;
+	cfg.bezel = BEZEL_SHADOW;       /* Solid frame by default */
+	cfg.bezel_bg = 3;               /* Light grey */
+	cfg.bezel_grad = 1;             /* with a gradient */
+	cfg.bg_anim = 0;                /* the shapes, as before */
 	cfg.view = 4;         /* carousel */
 	cfg.menusfx = 2;                 /* Soft */
 	cfg.lang = LANG_AUTO;  /* the Wii U's language */
-	cfg.vsync = 1;
+	cfg.vsync = 1;               /* 0 off, 1 auto (drops out when slow), 2 always */
 	cfg.autofix = 1;
 	for (int i = 0; i < NCOREOPT; i++) cfg.core[i] = COREOPT[i].def;
 	memcpy(cfg.hk, default_hotkeys, sizeof(cfg.hk));
@@ -490,6 +501,8 @@ void settings_load(void)
 		gameScope = settings_parse(p, 1);
 	}
 	if (!jit_available()) cfg.dynarec = 0;
+	if (cfg.bg_anim == 3 || cfg.bg_anim == 4) cfg.bg_anim = 0;   /* the removed animations (neon grid, 4): back to the shapes */
+	if (cfg.bezel == BEZEL_AMBIENT) cfg.bezel = BEZEL_SHADOW;   /* the Ambient border was removed: the Solid frame instead */
 }
 
 int settings_save(void)
@@ -518,6 +531,35 @@ void settings_leave_game(void)
 	gameKey[0] = 0;
 	gameScope = 0;
 	settings_load();
+}
+
+/* every setting back to its default: the games folder and source stay (the game list would be empty otherwise),
+ * the per-game settings files go.  The RetroAchievements login is not a setting and stays. */
+void settings_reset_all(void)
+{
+	wiiu_settings keep = cfg;
+	memset(&cfg, 0, sizeof(cfg));
+	settings_defaults();
+	snprintf(cfg.games_dir, sizeof(cfg.games_dir), "%s", keep.games_dir);
+	snprintf(cfg.games_dir_usb, sizeof(cfg.games_dir_usb), "%s", keep.games_dir_usb);
+	cfg.games_src = keep.games_src;
+	cfg.games_chosen = keep.games_chosen;
+	if (!jit_available()) cfg.dynarec = 0;
+	DIR *d = opendir(GAMECFG_DIR);
+	if (d) {
+		struct dirent *e;
+		while ((e = readdir(d))) {
+			size_t n = strlen(e->d_name);
+			if (n > 4 && !strcmp(e->d_name + n - 4, ".cfg")) {
+				char p[300];
+				snprintf(p, sizeof(p), "%s/%s", GAMECFG_DIR, e->d_name);
+				remove(p);
+			}
+		}
+		closedir(d);
+	}
+	gameScope = 0;
+	settings_save();
 }
 
 int settings_game_scope(void) { return gameKey[0] && gameScope; }
@@ -564,8 +606,14 @@ static const char *core_var(const char *key)
 		return cfg.gpu_thread ? "enabled" : "disabled";
 	if (!strcmp(key, "pcsx_rearmed_spu_thread"))
 		return cfg.spu_thread ? "enabled" : "disabled";
+	if (!strcmp(key, "pcsx_rearmed_cd_readahead"))
+		return "256";   /* sectors read ahead by a thread on core 0 (patches/0015); 0 = off */
 	if (!strcmp(key, "pcsx_rearmed_frameskip_type"))
-		return cfg.frameskip ? "auto" : "disabled";
+		return cfg.frameskip == 0 ? "disabled" : cfg.frameskip == 1 ? "auto" : "fixed_interval";
+	if (!strcmp(key, "pcsx_rearmed_frameskip_interval")) {
+		static const char *const iv[7] = { "1", "1", "1", "2", "3", "4", "5" };   /* 2..6 = skip 1..5 */
+		return iv[cfg.frameskip < 0 || cfg.frameskip > 6 ? 0 : cfg.frameskip];
+	}
 	if (!strcmp(key, "pcsx_rearmed_dithering"))
 		return cfg.dithering == 0 ? "disabled" : cfg.dithering == 1 ? "enabled" : "force";
 	if (!strcmp(key, "pcsx_rearmed_bios")) return cfg.bios_hle ? "HLE" : "auto";
@@ -714,6 +762,8 @@ static const char *core_default(const char *key)
 	return NULL;
 }
 
+static retro_audio_buffer_status_callback_t abufCb;
+
 static bool environment(unsigned cmd, void *data)
 {
 	switch (cmd) {
@@ -778,6 +828,10 @@ static bool environment(unsigned cmd, void *data)
 		return true;
 	case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
 		*(int *)data = 3;
+		return true;
+	case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK:
+		/* auto frameskip needs this: we feed it the audio queue state before each frame */
+		abufCb = data ? ((const struct retro_audio_buffer_status_callback *)data)->callback : NULL;
 		return true;
 	case RETRO_ENVIRONMENT_SET_VARIABLES:
 		core_defaults_set((const struct retro_variable *)data);
@@ -867,6 +921,10 @@ static int analog_game(const char *id)
 	return found;
 }
 
+/* the last time a frame was emulated: background work that writes to the card waits while the game runs */
+static volatile uint32_t emuFrameAt;
+int emu_running_now(void) { return emuFrameAt && SDL_GetTicks() - emuFrameAt < 500; }
+
 static int port_type(int port)
 {
 	int t = port == 0 ? cfg.analog : cfg.analog2;
@@ -912,7 +970,7 @@ static unsigned port_device(int port)
 }
 
 /* touch state for the gun and the mouse, updated once per frame */
-static struct { int down, inside, gx, gy, lastX, lastY, dx, dy; } touch;
+static struct { int down, inside, gx, gy, lastX, lastY, dx, dy, ir, irIn, irShot, irReload; } touch;
 
 static void touch_update(void)
 {
@@ -929,6 +987,25 @@ static void touch_update(void)
 	}
 	touch.down = down;
 
+	/* a Wii Remote pointing at the sensor bar is the gun: B shoots, A reloads */
+	touch.ir = 0;
+	for (int i = 1; i < WIIU_MAX_PADS; i++) {
+		const wiiu_pad_state *w = wiiu_input_get(i);
+		if (!w->connected || !w->ir_valid) continue;
+		int gx, gy;
+		touch.irIn = video_screen_to_game((int)w->ir_x, (int)w->ir_y, &gx, &gy);
+		if (touch.irIn) {
+			/* the correction from the settings: 1 = 1% of the picture */
+			gx += cfg.aimx * 655; gy += cfg.aimy * 655;
+			touch.gx = gx < -32767 ? -32767 : gx > 32767 ? 32767 : gx;
+			touch.gy = gy < -32767 ? -32767 : gy > 32767 ? 32767 : gy;
+		}
+		touch.irShot = (w->wraw & (1u << WR_B)) != 0;
+		touch.irReload = (w->wraw & (1u << WR_A)) != 0;
+		touch.ir = 1;
+		break;
+	}
+
 	/* aim by turning the GamePad: integrate the turn speed; L re-centres */
 	if (cfg.gyroaim && (cfg.analog == PAD_GUNCON || cfg.analog == PAD_JUSTIFIER) && gp->connected) {
 		static float ax, ay;
@@ -940,10 +1017,12 @@ static void touch_update(void)
 		if (ax > 1) ax = 1;
 		if (ay < -1) ay = -1;
 		if (ay > 1) ay = 1;
-		if (!down) {           /* touching still wins */
+		if (!down && !touch.ir) {           /* touching and the Wii Remote win */
 			touch.gx = (int)(ax * 32767);
 			touch.gy = (int)(ay * 32767);
 		}
+		video_set_crosshair(1, touch.gx, touch.gy);
+	} else if (touch.ir) {
 		video_set_crosshair(1, touch.gx, touch.gy);
 	} else {
 		video_set_crosshair(0, 0, 0);
@@ -1054,10 +1133,10 @@ static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, un
 		switch (id) {
 		case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X:     return (int16_t)touch.gx;
 		case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y:     return (int16_t)touch.gy;
-		case RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN: return touch.down && !touch.inside;
-		case RETRO_DEVICE_ID_LIGHTGUN_TRIGGER:      return (touch.down && touch.inside) || (h & WIIU_BTN_ZR) != 0;
-		case RETRO_DEVICE_ID_LIGHTGUN_RELOAD:       return (touch.down && !touch.inside) || (h & WIIU_BTN_ZL) != 0;
-		case RETRO_DEVICE_ID_LIGHTGUN_AUX_A:        return (h & WIIU_BTN_A) != 0;
+		case RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN: return (touch.down && !touch.inside) || (touch.ir && !touch.irIn);
+		case RETRO_DEVICE_ID_LIGHTGUN_TRIGGER:      return (touch.down && touch.inside) || (touch.ir && touch.irShot && touch.irIn) || (h & WIIU_BTN_ZR) != 0;
+		case RETRO_DEVICE_ID_LIGHTGUN_RELOAD:       return (touch.down && !touch.inside) || (touch.ir && (touch.irReload || (touch.irShot && !touch.irIn))) || (h & WIIU_BTN_ZL) != 0;
+		case RETRO_DEVICE_ID_LIGHTGUN_AUX_A:        return (h & WIIU_BTN_A) != 0 && !touch.ir;
 		case RETRO_DEVICE_ID_LIGHTGUN_AUX_B:        return (h & WIIU_BTN_B) != 0;
 		case RETRO_DEVICE_ID_LIGHTGUN_START:        return (h & WIIU_BTN_PLUS) != 0;
 		}
@@ -1356,6 +1435,10 @@ int emu_load_game(const char *pathIn)
 		autofix_detect(gameName, aid);
 		gameAnalog = analog_game(aid);
 	}
+	{   /* patches/0017: a game made for the DualShock gets the pad in analog mode from the start */
+		extern int wiiustation_pad_analog;
+		wiiustation_pad_analog = gameAnalog && (port_type(0) == PAD_DUALSHOCK || port_type(1) == PAD_DUALSHOCK);
+	}
 	if (!ppfFromDisc) find_ppf(path);
 	ppfFromDisc = 0;
 	coreLogN = 0;
@@ -1363,6 +1446,13 @@ int emu_load_game(const char *pathIn)
 	{
 		struct stat gst;
 		wlog("loading %s (%lld bytes)", path, stat(path, &gst) == 0 ? (long long)gst.st_size : -1LL);
+	}
+	{
+		extern int wiiustation_gpu_unai;      /* patches/0016: the renderer is chosen when the game starts */
+		wiiustation_gpu_unai = 0;
+		for (int i = 0; i < NCOREOPT; i++)
+			if (!strcmp(COREOPT[i].key, "gpu_plugin")) wiiustation_gpu_unai = cfg.core[i] == 1;
+		wlog("video renderer: %s", wiiustation_gpu_unai ? "Unai" : "P.E.Op.S.");
 	}
 	const uint32_t loadStart = SDL_GetTicks();
 	bool loadedOk = retro_load_game(&gi);
@@ -1389,6 +1479,7 @@ int emu_load_game(const char *pathIn)
 		snprintf(act, sizeof(act), "playing %s", gameName);
 		wlog_activity(act);
 	}
+	wlog_hold(1);                        /* nothing is written to the card while the game runs */
 	loaded = 1;
 	retro_get_system_av_info(&av);
 	emu_apply_settings();
@@ -1398,8 +1489,10 @@ int emu_load_game(const char *pathIn)
 	covers_set_loaded_id(path, CdromId);
 	if (!covers_detect_id(path, gameId)) gameId[0] = 0;
 	video_set_game_id(gameId);
+	gbezel_set_game(path);               /* the game's bezel from The Bezel Project (if the border is set to it) */
 	recent_add(path);
 	cheats_load();
+	ra_game_begin(path);                 /* RetroAchievements: identify the game (needs a login) */
 	if (ppfActive) video_osd(tr("Translation patch applied."));
 	else if (emu_autofix_name()) {
 		char m[160];
@@ -1412,11 +1505,13 @@ int emu_load_game(const char *pathIn)
 void emu_unload_game(void)
 {
 	if (!loaded) return;
+	wlog_hold(0);                        /* the lines of the game, written now */
 	wlog("closing %s", gameName);
 	log_session_summary();
 	wlog_activity("");
 	emu_save_memcards();
 	if (cfg.resume) emu_state_save(-1);     /* "continue where you left off" */
+	ra_game_end();
 	retro_unload_game();
 	audio_shutdown();
 	loaded = 0;
@@ -1620,8 +1715,10 @@ int emu_state_load(int slot)
 	buf = malloc(size);
 	if (!buf) return 0;
 	state_path(slot, path, sizeof(path));
-	if (read_file(path, buf, size) > 0)
+	if (read_file(path, buf, size) > 0) {
 		ok = retro_unserialize(buf, size);
+		if (ok) ra_reset();
+	}
 	free(buf);
 	if (slot >= 0) wlog(ok ? "state loaded (slot %d)" : "could not load the state (slot %d)", slot);
 	return ok;
@@ -2039,7 +2136,7 @@ static void do_action(int a, int *ffToggle, int *paused)
 		video_osd(emu_screenshot() ? tr("Screenshot saved to WiiUStation/screenshots.")
 		                           : tr("Could not save the screenshot."));
 		break;
-	case HK_FFWD:  *ffToggle = !*ffToggle; break;
+	case HK_FFWD:  break;      /* fast forward was removed */
 	case HK_PAUSE: *paused = !*paused; break;
 	case HK_RESET: emu_reset(); video_osd(tr("Reset")); break;
 	}
@@ -2084,7 +2181,8 @@ static const char *volatile wdStage = "";
 /* A crash inside the app (a bad access, a jump to garbage...) normally ends in the system's error screen or in a
  * frozen picture.  These callbacks keep what the CPU says about it (registers and the chain of calls); the watchdog
  * thread then writes it to the log, shows it on both screens like RetroArch does, and goes back to the menu. */
-static volatile int excSeen;
+static volatile int excSeen, excShown;
+static int exc_report(char lines[][64], int max);
 #define EXC_BT 14
 static struct { int type, core; unsigned srr0, dar, dsisr, lr, ctr, cr, xer, gpr[32]; unsigned bt[EXC_BT]; int nbt; } excInfo;
 
@@ -2111,7 +2209,18 @@ static BOOL on_exception(OSContext *c, int type)
 		}
 		excSeen = 1;
 	}
-	for (;;) OSSleepTicks(OSMillisecondsToTicks(100));   /* this thread stops here; the watchdog reports and leaves */
+	/* this thread stops here; the watchdog reports and leaves.  If the watchdog cannot (the console is stuck
+	 * elsewhere), after 3 s the system's own error screen shows the report instead. */
+	for (int i = 0; ; i++) {
+		OSSleepTicks(OSMillisecondsToTicks(100));
+		if (i == 30 && !excShown) {
+			static char lines[40][64];
+			static char text[2600];
+			int n = exc_report(lines, 40), k = 0;
+			for (int j = 0; j < n && k < (int)sizeof(text) - 70; j++) k += snprintf(text + k, sizeof(text) - k, "%s\n", lines[j]);
+			OSFatal(text);
+		}
+	}
 	return FALSE;
 }
 static BOOL on_dsi(OSContext *c) { return on_exception(c, 2); }
@@ -2169,7 +2278,7 @@ static int watchdog_thread(void *ud)
 	uint32_t lastChange = SDL_GetTicks();
 	int reports = 0;
 	while (!wdQuit) {
-		for (int w = 0; w < 10 && !excSeen; w++) SDL_Delay(100);
+		for (int w = 0; w < 50 && !excSeen; w++) SDL_Delay(20);
 		if (excSeen) {
 			static char lines[40][64];
 			extern uint32_t wiiustation_jit_size; extern void *wiiustation_jit_base(void);
@@ -2179,6 +2288,7 @@ static int watchdog_thread(void *ud)
 			wlog("  Lightrec code area %08x +%x; PS1 pc=%08x", (unsigned)(uintptr_t)wiiustation_jit_base(), wiiustation_jit_size,
 			     wiiustation_ps1_state(&(unsigned){0}));
 			wlog_exit();
+			excShown = 1;
 			exc_show(lines, n);                /* readable for 30 s, then back to the menu */
 			SDL_Delay(30000);
 			SYSLaunchMenu();
@@ -2186,15 +2296,6 @@ static int watchdog_thread(void *ud)
 			_Exit(1);
 		}
 		uint32_t now = SDL_GetTicks();
-		if (wdActive) {          /* where the emulated CPU is, for after a freeze of the whole console */
-			char pos[160];
-			unsigned cyc0 = 0, pc0 = wiiustation_ps1_state(&cyc0);
-			unsigned lrN = 0, lrD = 0, lrPc = wiiustation_lr_state(&lrN, &lrD);
-			struct mallinfo mi = mallinfo();
-			snprintf(pos, sizeof(pos), "t=%u s, frames=%u, stage: %s, PS1 pc=%08x cycle=%u; Lightrec %u blocks, last %08x %s; heap used %u KB",
-			         now / 1000, wdFrames, wdStage, pc0, cyc0, lrN, lrPc, lrD == lrN ? "ok" : "UNFINISHED", (unsigned)(mi.uordblks / 1024));
-			wlog_lastpc(pos);
-		}
 		if (!wdActive || wdFrames != lastFrames) {
 			lastFrames = wdFrames;
 			lastChange = now;
@@ -2231,6 +2332,7 @@ static void run_game(void)
 	{ extern unsigned wiiustation_chd_reads; extern unsigned long long wiiustation_chd_us; prevReads = wiiustation_chd_reads; prevUs = wiiustation_chd_us; }
 	wdActive = 1;
 	wiiu_input_pointer_menu(0);          /* the pointer is for the menu only */
+	wiiu_input_gun(port_type(0) == PAD_GUNCON || port_type(0) == PAD_JUSTIFIER);   /* a Wii Remote aims the light gun */
 	log_controllers(1);
 	wiiu_home_button_ingame(1);
 	video_set_ingame(1);
@@ -2238,7 +2340,7 @@ static void run_game(void)
 	audio_pause(!cfg.audio);
 	hotkey_pressed();   /* arm the latch */
 
-	int ffToggle = 0, ffPrev = 0, paused = 0;
+	int ffToggle = 0, paused = 0;
 	/* performance readout and adaptive VSync: busy = emulation + drawing
 	 * (without the wait for the refresh). While it fits the frame, VSync
 	 * is on (no tearing); when the game is heavy it is turned off, as a
@@ -2248,7 +2350,7 @@ static void run_game(void)
 	int spuDiagT = 0, spuDiagN = 0, slowLogN = 0;
 	double lastFps = 0, lastUpdMs = 0, lastEmuMs = 0, lastConvMs = 0, lastDrawMs = 0, lastWaitMs = 0;
 	double busyAvg = 0;
-	int vsOn = cfg.vsync;
+	int vsOn = cfg.vsync != 0;
 	const double frameMs = 1000.0 / fps;
 	OSTime playStart = OSGetSystemTime(), playPaused = 0, pauseAt = 0;
 	uint32_t hkPrev = 0xffffffffu;   /* ignore buttons already held on entry */
@@ -2309,13 +2411,9 @@ static void run_game(void)
 		int r3 = (any & WIIU_BTN_STICKR) && !(any & WIIU_BTN_STICKL);   /* L3+R3 = menu */
 		int zlzr = (any & (WIIU_BTN_ZL | WIIU_BTN_ZR)) == (WIIU_BTN_ZL | WIIU_BTN_ZR);
 		if (hkHide) r3 = zlzr = 0;   /* a hotkey is being used */
-		if (cfg.ffwd == 2 && r3 && !ffPrev) ffToggle = !ffToggle;
-		ffPrev = r3;
-		int ff = (cfg.ffwd == 1 && r3) || ffToggle || (cfg.ffwd == 3 && zlzr);
+		int ff = 0;           /* fast forward was removed: it only made games slow */
+		(void)r3; (void)zlzr;
 		ffwdMask = 0xffffffffu;
-		if (cfg.ffwd == 1 || cfg.ffwd == 2) ffwdMask &= ~(1u << RETRO_DEVICE_ID_JOYPAD_R3);
-		if (cfg.ffwd == 3 && zlzr)
-			ffwdMask &= ~((1u << RETRO_DEVICE_ID_JOYPAD_L2) | (1u << RETRO_DEVICE_ID_JOYPAD_R2));
 
 		if (ff) {
 			ffMuted = 1;
@@ -2324,8 +2422,15 @@ static void run_game(void)
 		}
 		OSTime t0 = OSGetSystemTime();
 		wdStage = "emulating a frame (retro_run)";
+		if (abufCb) {
+			size_t q = audio_queued_frames(), tg = audio_target_frames();
+			unsigned occ = (unsigned)(q * 100 / (tg * 2));
+			abufCb(cfg.audio != 0, occ > 100 ? 100 : occ, q < tg / 3);
+		}
 		retro_run();
+		emuFrameAt = SDL_GetTicks();
 		OSTime t1 = OSGetSystemTime();
+		ra_frame();                      /* RetroAchievements: the conditions of this frame */
 		wdStage = "drawing the frame";
 		video_draw_game(0);
 		OSTime t2 = OSGetSystemTime();
@@ -2337,12 +2442,12 @@ static void run_game(void)
 		if (!pump_events()) break;
 		wdFrames++;
 		tEmu += t1 - t0; tDraw += t2 - t1; tWait += t3 - t2;
-		if (cfg.vsync && !ff) {
+		if (cfg.vsync == 1 && !ff) {
 			double busy = (double)(t2 - t0) * 1000.0 / OSSecondsToTicks(1);
 			busyAvg = busyAvg ? busyAvg * 0.9 + busy * 0.1 : busy;
 			if (vsOn && busyAvg > frameMs * 0.94) vsOn = 0;
 			else if (!vsOn && busyAvg < frameMs * 0.80) vsOn = 1;
-		} else if (!cfg.vsync) vsOn = 0;
+		} else vsOn = cfg.vsync == 2 && !ff;
 		video_set_vsync(vsOn);
 
 		/* pacing: audio sync when sound is on, timer otherwise */
@@ -2354,9 +2459,18 @@ static void run_game(void)
 			while (audio_queued_frames() > target && guard++ < 40)
 				OSSleepTicks(OSMillisecondsToTicks(1));
 		} else {
+			/* sound off: a timer sets the pace.  Each frame has a deadline (the previous one + a frame): sleeping a
+			 * full frame after the work, and counting from the end of the sleep, made every frame ~3 ms too long
+			 * (50 fps).  The last 2 ms are waited for in a loop, because a sleep ends late. */
+			static OSTime next;
 			OSTime now = OSGetSystemTime();
-			if (now - last < frameTicks)
-				OSSleepTicks(frameTicks - (now - last));
+			if (!next || now - next > 4 * frameTicks || next - now > 2 * frameTicks) next = now;   /* first frame, or far behind: start again */
+			next += frameTicks;
+			now = OSGetSystemTime();
+			const OSTime spin = OSMillisecondsToTicks(2);
+			if (next > now + spin)
+				OSSleepTicks(next - now - spin);
+			while (OSGetSystemTime() < next) { }
 			last = OSGetSystemTime();
 		}
 
@@ -2383,13 +2497,11 @@ static void run_game(void)
 					static uint32_t hbAt, hbLog;
 					uint32_t nowMs = SDL_GetTicks();
 					if (nowMs - hbAt >= 5000) {
-						char cd[220], hb[400], act[480];
+						char cd[220], hb[400];
 						hbAt = nowMs;
 						wiiustation_cd_info(cd, sizeof(cd));
 						snprintf(hb, sizeof(hb), "%.1f fps, screen %dx%d, emulation %.1f ms; %s",
 						         secs > 0 ? 60.0 / secs : 0.0, video_game_width(), video_game_height(), tEmu * 1000.0 / OSSecondsToTicks(1) / 60.0, cd);
-						snprintf(act, sizeof(act), "playing %.100s | %s", gameName, hb);
-						wlog_activity(act);
 						if (nowMs - hbLog >= 60000) {
 							hbLog = nowMs;
 							wlog("alive: %s", hb);
@@ -2509,6 +2621,7 @@ int main(int argc, char **argv)
 	app_folder_move();
 	update_cleanup();
 	wlog_init();
+	ra_init();               /* RetroAchievements: the saved login is used when the network is up */
 	{
 		OSSetExceptionCallbackEx(OS_EXCEPTION_MODE_THREAD_ALL_CORES, OS_EXCEPTION_TYPE_DSI, on_dsi);
 		OSSetExceptionCallbackEx(OS_EXCEPTION_MODE_THREAD_ALL_CORES, OS_EXCEPTION_TYPE_ISI, on_isi);
@@ -2529,7 +2642,7 @@ int main(int argc, char **argv)
 	video_set_tex565(cfg.tex565);        /* experimental 16-bit picture upload */
 	wlog("start: jit %s, dynarec %s, gpu thread %s, vsync %s, aspect %d, filter %d, region %d",
 	     jit_available() ? "available" : "unavailable", cfg.dynarec ? "on" : "off", cfg.gpu_thread ? "on" : "off",
-	     cfg.vsync ? "on" : "off", cfg.aspect, cfg.filter, cfg.region);
+	     cfg.vsync == 2 ? "always" : cfg.vsync ? "auto" : "off", cfg.aspect, cfg.filter, cfg.region);
 	log_system();
 	usbfs_mount();               /* a FAT32 USB drive becomes "usb:/" (when there is one) */
 
@@ -2547,6 +2660,7 @@ int main(int argc, char **argv)
 		run_game();
 	}
 
+	app_exiting = 1;         /* downloads in any thread stop now (an exit right after start waited for them) */
 	emu_unload_game();
 	retro_deinit();
 	covers_shutdown();
@@ -2559,6 +2673,7 @@ int main(int argc, char **argv)
 		while (pump_events()) SDL_Delay(10);
 	}
 	usbfs_unmount();
+	ra_shutdown();
 	wlog_exit();
 	video_shutdown();
 	return 0;

@@ -1,0 +1,88 @@
+diff --git a/Makefile b/Makefile
+index 2fee12cc..807fc372 100644
+--- a/Makefile
++++ b/Makefile
+@@ -291,6 +291,16 @@ frontend/menu.o frontend/plugin_lib.o: CFLAGS += -DBUILTIN_GPU_PEOPS
+ OBJS += plugins/dfxvideo/gpulib_if.o
+ endif
+ 
++ifeq "$(BUILTIN_GPU)" "both"
++# WiiUStation: P.E.Op.S. and Unai in one build; plugins/gpulib/renderer_switch.c chooses one when a game starts
++RENDERER_FUNCS := do_cmd_list init finish sync_ecmds update_caches flush_queues set_interlace set_config notify_screen_change
++CFLAGS += -DGPU_PEOPS -DGPU_UNAI -DUSE_GPULIB=1 -DGPU_UNAI_NO_OLD
++OBJS += plugins/dfxvideo/gpulib_if.o plugins/gpu_unai/gpulib_if.o plugins/gpulib/renderer_switch.o
++plugins/dfxvideo/gpulib_if.o: CFLAGS += -fno-strict-aliasing $(foreach f,$(RENDERER_FUNCS),-Drenderer_$(f)=peops_renderer_$(f))
++plugins/gpu_unai/gpulib_if.o: CFLAGS += -DREARMED -DUSE_GPULIB=1 -O3 $(foreach f,$(RENDERER_FUNCS),-Drenderer_$(f)=unai_renderer_$(f))
++plugins/gpu_unai/gpulib_if.o: plugins/gpu_unai/*.h
++endif
++
+ ifeq "$(BUILTIN_GPU)" "unai"
+ CFLAGS += -DGPU_UNAI
+ CFLAGS += -DUSE_GPULIB=1
+diff --git a/plugins/gpulib/renderer_switch.c b/plugins/gpulib/renderer_switch.c
+new file mode 100644
+index 00000000..67e0eb13
+--- /dev/null
++++ b/plugins/gpulib/renderer_switch.c
+@@ -0,0 +1,61 @@
++/*
++ * WiiUStation: P.E.Op.S. and Unai built together.  Both renderers implement the same nine renderer_*
++ * functions of gpulib; each is compiled with its functions renamed (peops_ / unai_ prefix), and these
++ * functions pass the calls to the one chosen before the game starts (wiiustation_gpu_unai).
++ */
++#include <stdint.h>
++#include "gpu.h"
++
++#define DECL(p) \
++	int  p##_renderer_do_cmd_list(uint32_t *list, int count, uint32_t *ex_regs, int *cycles_sum, int *cycles_last, int *last_cmd); \
++	int  p##_renderer_init(void); \
++	void p##_renderer_finish(void); \
++	void p##_renderer_sync_ecmds(uint32_t *ecmds); \
++	void p##_renderer_update_caches(int x, int y, int w, int h, int state_changed); \
++	void p##_renderer_flush_queues(void); \
++	void p##_renderer_set_interlace(int enable, int is_odd); \
++	void p##_renderer_set_config(const struct rearmed_cbs *config); \
++	void p##_renderer_notify_screen_change(const struct psx_gpu_screen *screen);
++DECL(peops)
++DECL(unai)
++
++struct renderer_ops {
++	int  (*do_cmd_list)(uint32_t *, int, uint32_t *, int *, int *, int *);
++	int  (*init)(void);
++	void (*finish)(void);
++	void (*sync_ecmds)(uint32_t *);
++	void (*update_caches)(int, int, int, int, int);
++	void (*flush_queues)(void);
++	void (*set_interlace)(int, int);
++	void (*set_config)(const struct rearmed_cbs *);
++	void (*notify_screen_change)(const struct psx_gpu_screen *);
++};
++
++#define OPS(p) { p##_renderer_do_cmd_list, p##_renderer_init, p##_renderer_finish, p##_renderer_sync_ecmds, \
++	p##_renderer_update_caches, p##_renderer_flush_queues, p##_renderer_set_interlace, \
++	p##_renderer_set_config, p##_renderer_notify_screen_change }
++
++static const struct renderer_ops ops_peops = OPS(peops);
++static const struct renderer_ops ops_unai = OPS(unai);
++static const struct renderer_ops *cur = &ops_peops;
++
++int wiiustation_gpu_unai;        /* 0 = P.E.Op.S., 1 = Unai: set by the app before the game starts */
++
++int renderer_init(void)
++{
++	cur = wiiustation_gpu_unai ? &ops_unai : &ops_peops;
++	return cur->init();
++}
++
++int renderer_do_cmd_list(uint32_t *list, int count, uint32_t *ex_regs,
++	int *cycles_sum, int *cycles_last, int *last_cmd)
++{
++	return cur->do_cmd_list(list, count, ex_regs, cycles_sum, cycles_last, last_cmd);
++}
++void renderer_finish(void) { cur->finish(); }
++void renderer_sync_ecmds(uint32_t *ecmds) { cur->sync_ecmds(ecmds); }
++void renderer_update_caches(int x, int y, int w, int h, int state_changed) { cur->update_caches(x, y, w, h, state_changed); }
++void renderer_flush_queues(void) { cur->flush_queues(); }
++void renderer_set_interlace(int enable, int is_odd) { cur->set_interlace(enable, is_odd); }
++void renderer_set_config(const struct rearmed_cbs *config) { cur->set_config(config); }
++void renderer_notify_screen_change(const struct psx_gpu_screen *screen) { cur->notify_screen_change(screen); }

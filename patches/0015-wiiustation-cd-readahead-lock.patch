@@ -1,0 +1,31 @@
+diff --git a/libpcsxcore/cdrom-async.c b/libpcsxcore/cdrom-async.c
+index 264c739..9d1cc84 100644
+--- a/libpcsxcore/cdrom-async.c
++++ b/libpcsxcore/cdrom-async.c
+@@ -67,6 +67,17 @@ static struct {
+    alignas(64) u8 buf_local[CD_FRAMESIZE_RAW_ALIGNED];
+ } acdrom;
+ 
++/* WiiUStation: lets other code (the RetroAchievements hash) read the image without racing the read-ahead thread */
++void wiiustation_cd_lock(int on)
++{
++   if (!acdrom.read_lock)
++      return;
++   if (on)
++      slock_lock(acdrom.read_lock);
++   else
++      slock_unlock(acdrom.read_lock);
++}
++
+ static void lbacache_do(u32 lba, u32 cdda_bit)
+ {
+    alignas(64) unsigned char buf[CD_FRAMESIZE_RAW_ALIGNED];
+@@ -465,6 +476,8 @@ int cdra_get_buf_cached_approx(void)
+ }
+ #else
+ 
++void wiiustation_cd_lock(int on) { (void)on; }
++
+ // phys. CD-ROM without a cache is unusable so not implemented
+ #ifdef HAVE_CDROM
+ #error "HAVE_CDROM requires USE_ASYNC_CDROM"

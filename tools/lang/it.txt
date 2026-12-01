@@ -617,3 +617,118 @@
 629|Costruzione
 630|Tarocchi
 631|Utilità
+632|Colore dello sfondo
+633|Grigio scuro
+634|Nero
+635|Blu navy
+636|Grigio chiaro
+637|Colore dello sfondo dietro l'immagine (Dark frame).
+638|Colore dello sfondo dietro l'immagine (Solid frame).
+639|Stile dello sfondo
+640|Pieno
+641|Sfumatura
+642|Pieno: un colore. Sfumatura: dal colore scelto a una tonalità più scura in basso.
+643|Blu medio
+644|Grigio medio
+645|Bianco sporco
+646|Verde morbido
+647|Automatico (tema)
+648|Animazione dello sfondo
+649|Forme
+650|Onde
+651|Stelle
+652|Griglia neon
+653|Blocchi che cadono
+654|Lo sfondo animato del menu: forme, onde, stelle, griglia neon, blocchi che cadono o spento. Solo nel menu.
+655|RetroAchievements...
+656|Account
+657|Accedi...
+658|Esci
+659|Non connesso
+660|Connessione...
+661|punti
+662|Softcore: stati salvati e cheat continuano a funzionare.
+663|A: accedi   B: indietro
+664|A: esci   B: indietro
+665|Nome utente RetroAchievements
+666|Password RetroAchievements
+667|Obiettivo sbloccato:
+668|Tutti gli obiettivi di questo gioco sbloccati!
+669|Accedi a RetroAchievements per ottenere obiettivi nei tuoi giochi.
+670|Copertina sfocata
+671|Mira del Wii Remote: sinistra / destra
+672|Mira del Wii Remote: su / giù
+673|Sposta di lato la mira del Wii Remote se i colpi finiscono a sinistra o a destra del punto mirato.
+674|Sposta in su o in giù la mira del Wii Remote se i colpi finiscono sopra o sotto il punto mirato.
+675|Cornice a tinta unita
+676|Viola scuro
+677|Vinaccia
+678|Marrone
+484|Verde acqua
+679|Oliva
+479|Rosa
+680|Sabbia
+681|Azzurro
+684|Vale al prossimo avvio di WiiUStation.
+685|Crema
+686|Rosa chiaro
+687|Menta
+688|Lavanda
+689|Pesca
+690|Giallo chiaro
+691|Argento
+278|Bianco
+692|Salta 1 fotogramma
+693|Salta 2 fotogrammi
+694|Salta 3 fotogrammi
+695|Salta 4 fotogrammi
+696|Salta 5 fotogrammi
+697|Auto salta fotogrammi solo quando il gioco è lento. Salta 1-5 salta sempre quel numero di fotogrammi dopo ognuno disegnato: più veloce, ma meno fluido.
+698|Cornice del gioco
+699|Torri
+700|Lo sfondo animato del menu: forme, onde, stelle, griglia neon, torri o disattivato. Solo nel menu.
+703|Non impostato
+709|Motore video
+710|P.E.Op.S. (sicuro)
+711|Unai (più veloce, sperimentale)
+712|Sceglie il motore video all'avvio del gioco. P.E.Op.S. è quello sicuro. Unai può essere più veloce ma è sperimentale su questa console.
+713|Neve
+714|Lo sfondo animato del menu: forme, onde, neve, griglia neon o spento. Solo nel menu.
+715|Obiettivi
+716|Sbloccato
+717|Questo gioco non ha obiettivi.
+718|%u di %u sbloccati, %u di %u punti
+
+719|Inserisci il tuo nome utente...
+720|Inserisci la tua password...
+721|Ripristina tutte le impostazioni...
+722|Ripristinare tutte le impostazioni?
+723|Riporta tutte le impostazioni ai valori predefiniti. La cartella dei giochi viene mantenuta. Chiede conferma.
+724|Tutte le impostazioni sono state ripristinate.
+725|Tutte le impostazioni tornano ai valori predefiniti, comprese quelle di ogni gioco.
+726|La cartella dei giochi, i salvataggi e l'accesso a RetroAchievements vengono mantenuti.
+727|Ordine
+728|Sbloccati prima
+729|Bloccati prima
+730|Più punti prima
+731|Meno punti prima
+732|Ordine del gioco
+733|Y: cambia l'ordine
+734|Solo softcore
+735|WiiUStation supporta solo gli obiettivi softcore: la modalità hardcore non è disponibile.
+736|Gli stati salvati e i trucchi continuano a funzionare, e i tuoi obiettivi contano come softcore.
+737|Più progressi prima
+738|Per nome
+739|Impossibile caricare i tuoi progressi.
+740|%u obiettivi su %u
+741|Ancora nessun gioco PlayStation con obiettivi.
+742|Impossibile caricare gli obiettivi.
+743|Tutti i giochi...
+744|Tutti i giochi nella tua cartella dei giochi.
+745|Vedi, copia ed elimina i salvataggi delle tue memory card.
+746|I tuoi screenshot.
+747|Lingua, immagine, audio, controlli e altro.
+748|Chi ha creato WiiUStation e i progetti che usa.
+749|Chiude WiiUStation e torna al menu Wii U.
+750|Sinistra / Destra: categorie   Su / Giù: elementi
+751|Lo sfondo animato del menu: forme, onde, neve o spento. Solo nel menu.

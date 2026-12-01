@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 
 #include "platform.h"
+#include "fsutil.h"
 
 #define COVER_DIR   WIIU_COVER_DIR
 #define ID_FILE     COVER_DIR "/ids.txt"
@@ -168,16 +169,73 @@ static int download(const char *key)
 	curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
 	curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
 	curl_easy_setopt(c, CURLOPT_MAXFILESIZE, 4L * 1024 * 1024);
-	rc = curl_easy_perform(c);
+	rc = (CURLcode)net_perform(c, 0);
 	curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
 	curl_easy_cleanup(c);
 	fclose(f);
 	if (rc == CURLE_OK && code == 200) {
-		rename(tmp, path);
-		return 1;
+		if (wiiu_replace_file(tmp, path)) return 1;
+		wlog("cover: could not save %s", path);
 	}
 	remove(tmp);
 	return rc == CURLE_OK && code == 404 ? -1 : 0;
+}
+
+/* a file from the Internet (used by the game bezels): 1 done, 0 failed, -1 not found */
+int net_download_file(const char *url, const char *path, long maxBytes)
+{
+	char tmp[300];
+	long code = 0;
+	if (!covers_net_ready()) return 0;
+	snprintf(tmp, sizeof(tmp), "%s.part", path);
+	FILE *f = fopen(tmp, "wb");
+	if (!f) return 0;
+	CURL *c = curl_easy_init();
+	if (!c) { fclose(f); return 0; }
+	curl_easy_setopt(c, CURLOPT_URL, url);
+	curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, write_cb);
+	curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
+	curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+	curl_easy_setopt(c, CURLOPT_CAINFO, CA_FILE);
+	curl_easy_setopt(c, CURLOPT_USERAGENT, "WiiUStation");
+	curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
+	curl_easy_setopt(c, CURLOPT_TIMEOUT, 40L);
+	curl_easy_setopt(c, CURLOPT_MAXFILESIZE, maxBytes);
+	CURLcode rc = (CURLcode)net_perform(c, 0);
+	curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+	curl_easy_cleanup(c);
+	fclose(f);
+	if (rc == CURLE_OK && code == 200) { rename(tmp, path); return 1; }
+	remove(tmp);
+	return rc == CURLE_OK && code == 404 ? -1 : 0;
+}
+
+volatile int app_exiting;
+static volatile int netBusy;              /* downloads running in any thread */
+
+static int exit_cb(void *ud, curl_off_t t, curl_off_t n, curl_off_t ut, curl_off_t un)
+{
+	(void)ud; (void)t; (void)n; (void)ut; (void)un;
+	return app_exiting ? 1 : 0;           /* nonzero stops the transfer */
+}
+
+int net_perform(void *curl, int ownProgress)
+{
+	CURL *c = (CURL *)curl;
+	if (!ownProgress) {                   /* a progress callback of its own checks app_exiting itself */
+		curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+		curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, exit_cb);
+	}
+	if (app_exiting) return CURLE_ABORTED_BY_CALLBACK;
+	__sync_fetch_and_add(&netBusy, 1);
+	CURLcode rc = curl_easy_perform(c);
+	__sync_fetch_and_sub(&netBusy, 1);
+	return (int)rc;
+}
+
+void net_wait_idle(int maxMs)
+{
+	for (int t = 0; netBusy > 0 && t < maxMs; t += 10) SDL_Delay(10);
 }
 
 static int worker_main(void *ud)
@@ -188,7 +246,7 @@ static int worker_main(void *ud)
 		SDL_SemWait(qsem);
 		SDL_LockMutex(qlock);
 		if (qhead == qtail) { SDL_UnlockMutex(qlock); continue; }
-		strcpy(id, queue[qhead]);
+		snprintf(id, sizeof(id), "%s", queue[qhead]);
 		qhead = (qhead + 1) % QSIZE;
 		SDL_UnlockMutex(qlock);
 		if (!strcmp(id, "QUIT")) break;
@@ -219,7 +277,7 @@ static void request_key(const char *id)
 	int *st = state_of(id, 1);
 	if (st && *st == ST_NONE && (qtail + 1) % QSIZE != qhead) {
 		*st = ST_PENDING;          /* queued once; never every frame */
-		strcpy(queue[qtail], id);
+		snprintf(queue[qtail], sizeof(queue[qtail]), "%s", id);
 		qtail = (qtail + 1) % QSIZE;
 		SDL_SemPost(qsem);
 	}
@@ -362,6 +420,9 @@ void covers_shutdown(void)
 	SDL_SemPost(qsem);
 	SDL_WaitThread(worker, NULL);
 	worker = NULL;
+	/* the network is shut only when no other thread is still downloading (a short wait: they were told to stop) */
+	net_wait_idle(1500);
+	if (netBusy > 0) return;              /* still busy: leave it to the system rather than pull it away */
 	curl_global_cleanup();
 	if (netReady > 0) ACClose();
 }
@@ -491,7 +552,7 @@ static SDL_Texture *texture_of(SDL_Renderer *ren, const char *id, int *w, int *h
 	texc[victim].w = s->w;
 	texc[victim].h = s->h;
 	SDL_FreeSurface(s);
-	strcpy(texc[victim].id, id);
+	snprintf(texc[victim].id, sizeof(texc[victim].id), "%s", id);
 	texc[victim].used = ++texclock;
 	*w = texc[victim].w; *h = texc[victim].h;
 	return t;

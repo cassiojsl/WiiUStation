@@ -41,6 +41,8 @@ enum { BEZEL_OFF = 0, BEZEL_AMBIENT, BEZEL_CUSTOM,
        BEZEL_TV, BEZEL_GREY, BEZEL_CARBON, BEZEL_SYNTHWAVE, BEZEL_WOOD,
        BEZEL_WHITE, BEZEL_SPACE,
        BEZEL_TUBETV, BEZEL_CLASSICTV, BEZEL_PIXELSKY, BEZEL_PIXELCITY, BEZEL_PIXELCASTLE,
+       BEZEL_SHADOW,      /* solid background (colour from bezel_bg), small soft shadow around the picture */
+       BEZEL_GAME,        /* the game's own bezel from The Bezel Project (downloaded the first time) */
        BEZEL_COUNT };
 const char *bezel_name(int b);   /* "Retro TV", ... */
 int bezel_next(int b, int dir);  /* menu order */
@@ -93,6 +95,7 @@ typedef struct {
 	int bootlogo;       /* show BIOS boot logo */
 	int analog;         /* player 1 controller: PAD_* */
 	int analog2;        /* players 2+: PAD_DIGITAL, PAD_DUALSHOCK or PAD_NEGCON */
+	int aimx, aimy;     /* Wii Remote light gun aim correction, 1 = 1% of the picture */
 	int deadzone;       /* analog stick dead zone, in 5% steps */
 	int multitap;       /* 4 players on port 1 */
 	int tex565;         /* 16-bit picture sent to the screen without converting it */
@@ -108,6 +111,9 @@ typedef struct {
 	int rumble;
 	int audio;
 	int bezel;          /* BEZEL_* */
+	int bezel_bg;       /* background colour of the Solid frame border (0..7, 8 = automatic from the theme) */
+	int bezel_grad;     /* 1: the background fades from that colour to a darker one at the bottom */
+	int bg_anim;        /* menu background animation: 0 shapes, 1 waves, 2 snow, (3 neon grid and 4 removed), 5 off */
 	int lang;           /* LANG_*, LANG_AUTO = follow the Wii U */
 	int sort;           /* game list: 0 name, 1 last played, 2 most played */
 	int regionf;        /* game list: 0 all, 1 USA, 2 Europe, 3 Japan, 4 favourites, 5+ a collection */
@@ -129,6 +135,7 @@ typedef struct {
 extern wiiu_settings cfg;
 void settings_load(void);
 int  settings_save(void);
+void settings_reset_all(void);       /* every setting back to its default (the games folder stays) */
 /* per-game settings: game_key = game ID or file name */
 void settings_enter_game(const char *game_key);  /* global + overrides */
 void settings_leave_game(void);                  /* back to global */
@@ -152,6 +159,7 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch);
 void video_draw_game(int dim);
 void video_present(void);
 void video_osd(const char *msg);
+void video_toast(const char *title, const char *line, const char *icon);   /* a card with an icon (an achievement), on the picture for a few seconds */
 void video_set_fps(int fps, int target);  /* shown when Show FPS is on */
 void video_set_game_id(const char *id);
 /* screen point (1280x720) -> game frame, -32767..32767; 0 when outside the picture */
@@ -178,6 +186,8 @@ int  pump_events(void);
 void video_text_begin(void);
 int  video_text_poll(char *buf, size_t n);
 int  video_text_active(void);
+int  video_text_shown(void);
+int  video_text_typing(void);
 void video_text_end(void);
 extern volatile int wiiu_quit;
 
@@ -190,10 +200,11 @@ void audio_push(const int16_t *frames, size_t count);
 size_t audio_queued_frames(void);
 size_t audio_target_frames(void);
 /* menu sounds */
-enum { SFX_MOVE, SFX_OK, SFX_BACK, SFX_ERROR, SFX_INTRO, SFX_COUNT };
+enum { SFX_MOVE, SFX_OK, SFX_BACK, SFX_ERROR, SFX_INTRO, SFX_ACH, SFX_COUNT };
 void sfx_prepare(void);
 void sfx_play(int id);
 void audio_music(int on);              /* the menu music on or off (fades) */
+void audio_ach_chime(void);            /* the chime of an earned achievement, mixed over the game's sound */
 
 /* ---- input (input.c) ---- */
 enum {
@@ -233,6 +244,8 @@ typedef struct {
 	uint32_t wraw;           /* Wii Remote family: WR_* bits (1 << WR_x) */
 	int ptr_valid;           /* Wii Remote pointing at the screen */
 	float ptr_x, ptr_y;      /* menu pixels (1280x720) */
+	int ir_valid;            /* in a light gun game: the remote sees the sensor bar */
+	float ir_x, ir_y;        /* where it points, 1280x720 */
 	uint32_t held;
 	uint32_t pressed;
 	float lx, ly, rx, ry;    /* -1..1, +y = up */
@@ -251,6 +264,7 @@ uint32_t wiiu_input_menu_held(void);
 void wiiu_input_rumble(int idx, int on);
 void wiiu_input_reset_hotkey(void);
 void wiiu_input_sensor_bar(int mode);   /* 0 off, 1 GamePad, 2 TV */
+void wiiu_input_gun(int on);             /* light gun game: the Wii Remote aims (sensor bar on) */
 void wiiu_input_pointer_menu(int on);   /* the Wii Remote pointer works in the menu only */
 void wiiu_home_button_ingame(int ingame);
 
@@ -308,10 +322,48 @@ void update_check_background(void);
 const char *update_error(void);
 void wlog(const char *fmt, ...);        /* log.txt */
 void wlog_init(void);
-void wlog_lastpc(const char *what);     /* the emulated CPU position, once a second, for after a freeze */
 void wlog_activity(const char *what);   /* kept for the next start if the app dies */
+void wlog_hold(int on);                 /* 1: log lines wait in memory (a game runs), 0: written now */
+int  emu_running_now(void);             /* a game is running (frames in the last half second) */
 void audio_take_stats(unsigned *underruns, unsigned *drops);
 void wlog_exit(void);
+
+/* RetroAchievements (ra.c): softcore, through rcheevos */
+void ra_init(void);
+void ra_shutdown(void);
+void ra_login(const char *user, const char *pass);   /* the password is only used to get a token */
+void ra_logout(void);
+int  ra_logged_in(void);
+const char *ra_user(void);
+unsigned ra_score(void);
+const char *ra_status(void);          /* "..." while working, an error text, or the user name */
+int  ra_has_saved_login(void);
+int  ra_game_state(void);             /* 0 none, 1 loading, 2 loaded, -1 not available for this game */
+const char *ra_game_title(void);
+void ra_poll(void);                   /* answers from the network, on the main thread */
+void ra_game_begin(const char *path);
+void ra_game_end(void);
+void ra_frame(void);
+void ra_reset(void);
+typedef struct { char title[96]; char desc[240]; char progress[24]; char icon[192]; unsigned points, id; int unlocked; long long when; } ra_ach_t;   /* icon: the file on the card (may not be there yet); when: unlock time, the Wii U's local time (0 unknown) */
+int  ra_achievements(ra_ach_t **out);   /* the loaded game's achievements (allocated: free it) */
+void ra_game_summary(unsigned *unlocked, unsigned *total, unsigned *ptsUnlocked, unsigned *ptsTotal);
+/* the player's progress in every PlayStation game (home screen): fetched in the background */
+typedef struct { unsigned id, total, unlocked; char title[96]; char icon[192]; } ra_prog_t;
+void ra_progress_fetch(void);
+int  ra_progress_state(void);         /* 0 nothing asked, 1 loading, 2 ready, -1 failed */
+const char *ra_progress_error(void);
+int  ra_progress_get(const ra_prog_t **out);
+int  ra_progress_busy(void);          /* a refresh is on its way */
+int  ra_progress_version(void);       /* changes when the list or its names change */
+void ra_game_ach_fetch(unsigned gameId);    /* one game's achievements and the player's unlocks (home screen) */
+int  ra_game_ach_state(void);             /* 0 nothing, 1 loading, 2 ready, -1 failed */
+int  ra_game_ach_get(ra_ach_t **out);     /* a copy (free it) */
+
+extern volatile int app_exiting;       /* the app is closing: downloads stop, background threads leave */
+int  net_perform(void *curl, int ownProgress);   /* curl_easy_perform that stops at once when the app closes */
+void net_wait_idle(int maxMs);         /* wait (at most maxMs) for downloads in other threads to stop */
+
 int usbfs_mount(void);       /* the FAT32 USB drive as "usb:/" (0 when there is none) */
 int usbfs_mounted(void);
 void usbfs_unmount(void);
@@ -359,6 +411,7 @@ int  emu_memcard_path(char *out, size_t n);   /* 1 while a game is loaded */
 
 /* ---- covers (covers.c) ---- */
 int   covers_detect_id(const char *path, char *out);   /* out: "SCUS-94244" */
+int   net_download_file(const char *url, const char *path, long maxBytes);   /* 1 done, 0 failed, -1 not found */
 int   covers_net_ready(void);                          /* the Wii U is on the network */
 
 /* game details (release date, genre, developer...) from libretro-database's PlayStation DAT */
@@ -390,6 +443,10 @@ const char *emu_game_id(void);
 
 /* ---- menu (menu.c) ---- */
 int  menu_run(void);   /* 1 = play, 0 = quit */
+
+/* ---- game bezels (gamebezel.c): bezels from The Bezel Project, one per game ---- */
+void  gbezel_set_game(const char *path);       /* a game was loaded: find (and download) its bezel */
+void *gbezel_get(void *renderer, int *x, int *y, int *w, int *h);   /* the bezel texture and the window for the picture (1280x720), NULL if none */
 
 #ifdef __cplusplus
 }

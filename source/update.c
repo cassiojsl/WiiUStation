@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "platform.h"
+#include "fsutil.h"
 
 #ifndef APP_VERSION
 #define APP_VERSION "dev"
@@ -161,7 +162,7 @@ int update_check(char *tag, size_t tn, char *err, size_t en)
 	curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, mem_write);
 	curl_easy_setopt(c, CURLOPT_WRITEDATA, &m);
 	curl_easy_setopt(c, CURLOPT_TIMEOUT, 20L);
-	CURLcode rc = curl_easy_perform(c);
+	CURLcode rc = (CURLcode)net_perform(c, 0);
 	curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
 	curl_easy_cleanup(c);
 	curl_slist_free_all(h);
@@ -216,13 +217,12 @@ int net_download(const char *url, const char *path)
 	curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
 	curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
 	curl_easy_setopt(c, CURLOPT_MAXFILESIZE, 4L * 1024 * 1024);
-	CURLcode rc = curl_easy_perform(c);
+	CURLcode rc = (CURLcode)net_perform(c, 0);
 	curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
 	curl_easy_cleanup(c);
 	fclose(f);
 	if (rc == CURLE_OK && code == 200) {
-		remove(path);
-		if (rename(tmp, path) == 0) return 1;
+		if (wiiu_replace_file(tmp, path)) return 1;
 	}
 	remove(tmp);
 	return rc == CURLE_OK && code == 404 ? -1 : 0;
@@ -238,7 +238,7 @@ static int progress_cb(void *ud, curl_off_t total, curl_off_t now, curl_off_t ut
 	(void)ud; (void)ut; (void)un;
 	dlTotal = (double)total;
 	dlNow = (double)now;
-	return dlCancel ? 1 : 0;               /* nonzero stops the transfer */
+	return dlCancel || app_exiting ? 1 : 0;   /* nonzero stops the transfer */
 }
 
 
@@ -298,7 +298,7 @@ static int download_thread(void *ud)
 	curl_easy_setopt(c, CURLOPT_ERRORBUFFER, cerr);
 	curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);      /* give up after 60 s without data */
 	curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 60L);
-	CURLcode rc = curl_easy_perform(c);
+	CURLcode rc = (CURLcode)net_perform(c, 1);
 	curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
 	curl_easy_cleanup(c);
 	int wok = fflush(f) == 0;
@@ -314,6 +314,18 @@ static int download_thread(void *ud)
 		remove(tmp);
 		if (rc != CURLE_OK) snprintf(dlErr, sizeof(dlErr), tr("Download error %d: %s"), (int)rc, cerr[0] ? cerr : curl_easy_strerror(rc));
 		else snprintf(dlErr, sizeof(dlErr), tr("The server answered %ld."), code);
+		wlog("update download failed: %s", dlErr);
+		dlState = -1;
+		return 0;
+	}
+	/* a .wuhb starts with "WUHB": an error page or other file served with 200 is not installed */
+	char magic[4] = "";
+	FILE *mf = fopen(tmp, "rb");
+	int magicOk = mf && fread(magic, 1, 4, mf) == 4 && !memcmp(magic, "WUHB", 4);
+	if (mf) fclose(mf);
+	if (wok && got >= 1024 * 1024 && !magicOk) {
+		remove(tmp);
+		snprintf(dlErr, sizeof(dlErr), tr("The downloaded file is incomplete (%ld bytes)."), got);
 		wlog("update download failed: %s", dlErr);
 		dlState = -1;
 		return 0;
@@ -439,7 +451,8 @@ int update_finish(void)
 	rl_fn0 unmount = (rl_fn0)rl_find("RL_UnmountCurrentRunningBundle");
 	if (unmount) unmount();                      /* frees the file */
 	int ok = 0;
-	if (remove(full) == 0 || file_size(full) < 0) ok = rename(staged, full) == 0;
+	/* the running app is kept until the new file is in place (and put back if it fails) */
+	ok = wiiu_replace_file(staged, full);
 	if (!ok) ok = overwrite_file(staged, full) && remove(staged) == 0;
 	if (!ok) { wlog("update: could not replace %s", full); return 0; }
 	wlog("update installed: %s", full);
