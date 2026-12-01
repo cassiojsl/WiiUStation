@@ -40,4 +40,4 @@
 - The game picture uses three textures in turn, so the console does not wait for the GPU before
   each upload.
 - Achievements load lightly (icons one per frame, only the rows on screen).
-- Nothing is written to the SD card while a game runs.
+- Logs and settings are no longer written to the SD card during gameplay, which avoids stutter on slow cards.
