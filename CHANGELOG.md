@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.6
+
+### Fixed
+- Cheats turned on from the menu now take effect in the game right away. They showed "On" but
+  were never enabled in the emulator, so they only worked if the `.cht` file was edited by hand.
+- A frame-rate dip after closing the emulator menu with Frameskip on Auto: the sound buffer is
+  now primed when the game resumes, so the emulator no longer skips frames while it refills.
+- Pressing left on Settings in the in-game menu went up to the Achievements card instead of
+  Games; left and right now stay in the same row.
+- Cheats from a previous game no longer carry over when a new game's cheat file is loaded.
+
 ## v1.0.5
 
 ### New
