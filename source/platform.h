@@ -365,8 +365,10 @@ extern volatile int app_exiting;       /* the app is closing: downloads stop, ba
 int  net_perform(void *curl, int ownProgress);   /* curl_easy_perform that stops at once when the app closes */
 void net_wait_idle(int maxMs);         /* wait (at most maxMs) for downloads in other threads to stop */
 
-int usbfs_mount(void);       /* the FAT32 USB drive as "usb:/" (0 when there is none) */
-int usbfs_mounted(void);
+int usbfs_mount(void);       /* the FAT32 USB drives: the first is "usb:/", a second one "usb2:/" (returns how many are mounted) */
+int usbfs_mounted(void);     /* how many USB drives are mounted (0 = none) */
+int usbfs_count(void);
+int usbfs_drive_mounted(int drive);   /* drive 0 = "usb:", 1 = "usb2:" */
 void usbfs_unmount(void);
 const char *emu_load_error(void);      /* why the last game did not load */
 void update_install_on_exit(void);   /* swap the file and restart when the app closes */

@@ -415,7 +415,7 @@ static int settings_parse(const char *path, int isGame)
 			char *v = eq + 1;
 			while (*v == ' ') v++;
 			v[strcspn(v, "\r\n")] = 0;
-			if (!strncmp(v, "usb:", 4)) strncpy(cfg.games_dir_usb, v, sizeof(cfg.games_dir_usb) - 1);
+			if (!strncmp(v, "usb:", 4) || !strncmp(v, "usb2:", 5)) strncpy(cfg.games_dir_usb, v, sizeof(cfg.games_dir_usb) - 1);
 			continue;
 		}
 		if (!strcmp(k, "games_dir") && version < 11) cfg.games_chosen = 1;   /* a folder chosen (or the old default) before this setting existed */
@@ -423,7 +423,7 @@ static int settings_parse(const char *path, int isGame)
 			char *v = eq + 1;
 			while (*v == ' ') v++;
 			v[strcspn(v, "\r\n")] = 0;
-			if (!strncmp(v, WIIU_SD_ROOT, strlen(WIIU_SD_ROOT)) || !strncmp(v, "usb:", 4))
+			if (!strncmp(v, WIIU_SD_ROOT, strlen(WIIU_SD_ROOT)) || !strncmp(v, "usb:", 4) || !strncmp(v, "usb2:", 5))
 				strncpy(cfg.games_dir, v, sizeof(cfg.games_dir) - 1);
 			continue;
 		}
@@ -2652,7 +2652,7 @@ int main(int argc, char **argv)
 	     jit_available() ? "available" : "unavailable", cfg.dynarec ? "on" : "off", cfg.gpu_thread ? "on" : "off",
 	     cfg.vsync == 2 ? "always" : cfg.vsync ? "auto" : "off", cfg.aspect, cfg.filter, cfg.region);
 	log_system();
-	usbfs_mount();               /* a FAT32 USB drive becomes "usb:/" (when there is one) */
+	usbfs_mount();               /* FAT32 USB drives become "usb:/" and "usb2:/" (when there are any) */
 
 	retro_set_environment(environment);
 	retro_set_video_refresh(video_cb);

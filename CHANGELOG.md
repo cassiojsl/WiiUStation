@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Two USB drives at once. A FAT32 drive in each USB slot is now mounted: the first as `usb:` and
+  the second as `usb2:`. With two drives connected, the "USB games folder" picker starts at a
+  list of USB1 / USB2 so a games folder can be chosen on either one.
+
 ## v1.0.6
 
 ### Fixed

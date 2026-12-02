@@ -1411,14 +1411,20 @@ static int cmp_entry(const void *a, const void *b)
 }
 
 #define MERGED "merged:"     /* the top level of the SD + USB view: the games folders of both drives together */
-/* a USB drive (FAT32) is the device "usb:"; its root is written "usb:" and opened as "usb:/" */
-static int is_usb_path(const char *p) { return !strncmp(p, "usb:", 4); }
-static const char *fs_path(const char *p) { return !strcmp(p, "usb:") ? "usb:/" : p; }
+/* a USB drive (FAT32) is the device "usb:" (a second one "usb2:"); its root is written "usb:" and opened as "usb:/".
+ * "usbs:" is not a drive: it is the list of the connected drives, the top of the USB folder picker when there are two */
+#define USBS "usbs:"
+static int is_usb_path(const char *p) { return !strncmp(p, "usb:", 4) || !strncmp(p, "usb2:", 5) || !strncmp(p, USBS, 5); }
+static int is_usb_root(const char *p) { return !strcmp(p, "usb:") || !strcmp(p, "usb2:"); }
+static int usbPicker;     /* the USB folder picker is open */
+static const char *fs_path(const char *p) { return !strcmp(p, "usb:") ? "usb:/" : !strcmp(p, "usb2:") ? "usb2:/" : p; }
 /* the folder as shown to the user: relative to the SD card, or "USB/..." */
 static const char *show_path(const char *p, char *buf, size_t n)
 {
 	if (!strcmp(p, MERGED)) { snprintf(buf, n, "%s", tr("SD + USB")); return buf; }
-	if (is_usb_path(p)) { snprintf(buf, n, "USB%s", p + 4); return buf; }
+	if (!strcmp(p, USBS)) { snprintf(buf, n, "USB"); return buf; }
+	if (!strncmp(p, "usb2:", 5)) { snprintf(buf, n, "USB2%s", p + 5); return buf; }
+	if (is_usb_path(p)) { snprintf(buf, n, "%s%s", usbfs_count() > 1 ? "USB1" : "USB", p + 4); return buf; }
 	return p + strlen(WIIU_SD_ROOT);
 }
 
@@ -1428,11 +1434,23 @@ static const char *edir(const entry_t *e, const char *def) { return e->base ? e-
 
 static int scan_dir(const char *path, entry_t **out)
 {
-	DIR *d = opendir(fs_path(path));
+	const int driveList = !strcmp(path, USBS);
+	DIR *d = driveList ? NULL : opendir(fs_path(path));
 	int n = 0, cap = 64;
 	entry_t *list = malloc(cap * sizeof(entry_t));
 	struct dirent *ent;
-	if (strcmp(path, WIIU_SD_ROOT) != 0 && strcmp(path, "usb:") != 0) {
+	if (driveList) {
+		for (int i = 0; i < 2; i++) {
+			if (!usbfs_drive_mounted(i)) continue;
+			memset(&list[n], 0, sizeof(entry_t));
+			snprintf(list[n].name, sizeof(list[n].name), "USB%d", i + 1);
+			list[n].idTried = 1;
+			list[n++].dir = 1;
+		}
+		*out = list;
+		return n;
+	}
+	if (strcmp(path, WIIU_SD_ROOT) != 0 && !is_usb_root(path)) {
 		memset(&list[n], 0, sizeof(entry_t));
 		strcpy(list[n].name, "..");
 		list[n].idTried = 1;
@@ -2054,9 +2072,13 @@ static int at_or_above(const char *path, const char *root)
 static void go_up(void)
 {
 	if (is_usb_path(browsePath)) {
+		if (!strcmp(browsePath, USBS)) return;
+		if (is_usb_root(browsePath)) {
+			if (usbPicker && usbfs_count() > 1) strcpy(browsePath, USBS);      /* back to the list of drives */
+			return;
+		}
 		char *sl = strrchr(browsePath, '/');
 		if (sl) *sl = 0;
-		if (strlen(browsePath) < 4) strcpy(browsePath, "usb:");
 		return;
 	}
 	char *slash = strrchr(browsePath, '/');
@@ -2074,6 +2096,7 @@ static void nav_up(int merged)
 static int at_top(const char *root)
 {
 	if (!strcmp(root, MERGED)) return !strcmp(browsePath, MERGED);
+	if (!strcmp(root, USBS)) return !strcmp(browsePath, USBS);
 	return at_or_above(browsePath, root);
 }
 
@@ -2142,15 +2165,16 @@ static int browse(const char *title, char *out, size_t outsz, int pickDir)
 	const int src = src_effective();
 	const int merged = !pickDir && src == 2;
 	if (!merged && cfg.regionf >= 5 + emu_coll_count()) cfg.regionf = 0;        /* the source filters only exist in the SD + USB view */
-	const char *root = pickDir == 2 ? "usb:" : pickDir ? WIIU_SD_ROOT :
+	usbPicker = pickDir == 2;
+	const char *root = pickDir == 2 ? (usbfs_count() > 1 ? USBS : "usb:") : pickDir ? WIIU_SD_ROOT :
 	                   merged ? MERGED : src == 1 ? cfg.games_dir_usb : cfg.games_dir;
 	int ret = 0;
 
-	if (pickDir == 2) strcpy(browsePath, "usb:");              /* the folder pickers open at the root of the drive */
+	if (pickDir == 2) strcpy(browsePath, root);                /* the folder pickers open at the root of the drive (or the list of drives) */
 	else if (pickDir) strcpy(browsePath, WIIU_SD_ROOT);
 	else if (merged) { if (!path_in_games(browsePath)) strcpy(browsePath, MERGED); }
 	else if (!browsePath[0] || strncmp(browsePath, root, strlen(root))) strcpy(browsePath, root);
-	if (strcmp(browsePath, MERGED)) {
+	if (strcmp(browsePath, MERGED) && strcmp(browsePath, USBS)) {
 		struct stat st;
 		if (stat(fs_path(browsePath), &st) != 0)
 			strcpy(browsePath, merged ? MERGED : (pickDir == 2 || (!pickDir && src == 1)) ? "usb:" : WIIU_SD_ROOT);
@@ -2227,14 +2251,16 @@ rescan:
 		for (int i = 0; i < count; i++) if (list[i].dir) list[m++] = list[i];
 		for (int i = 0; i < count; i++) if (!list[i].dir) { list[m] = list[i]; list[m].fav = 0; m++; pickGames++; }
 		count = m;
-		list = realloc(list, (count + 1) * sizeof(entry_t));
-		memmove(list + 1, list, count * sizeof(entry_t));
-		memset(&list[0], 0, sizeof(entry_t));
-		strcpy(list[0].name, "\x01");    /* marker: use this folder */
-		list[0].dir = 2;
-		list[0].idTried = 1;
-		list[0].id[0] = 0;
-		count++;
+		if (strcmp(browsePath, USBS)) {          /* the list of drives is not a folder to choose */
+			list = realloc(list, (count + 1) * sizeof(entry_t));
+			memmove(list + 1, list, count * sizeof(entry_t));
+			memset(&list[0], 0, sizeof(entry_t));
+			strcpy(list[0].name, "\x01");    /* marker: use this folder */
+			list[0].dir = 2;
+			list[0].idTried = 1;
+			list[0].id[0] = 0;
+			count++;
+		}
 	}
 	labels = realloc(labels, (count + 1) * sizeof(char *));
 	names = realloc(names, (count + 1) * sizeof(*names));
@@ -2435,6 +2461,8 @@ rescan:
 				continue;
 			} else if (!strcmp(e->name, "..")) {
 				nav_up(merged);
+			} else if (e->dir && !strcmp(browsePath, USBS)) {
+				strcpy(browsePath, !strcmp(e->name, "USB2") ? "usb2:" : "usb:");
 			} else if (e->dir) {
 				if (e->base) snprintf(browsePath, sizeof(browsePath), "%s/%s", e->base, e->name);
 				else {
@@ -2483,7 +2511,7 @@ static void text_screen(const char *title, const char *src, const char *emptyMsg
 
 static void settings(void)
 {
-	if (!usbfs_mounted()) usbfs_mount();       /* a drive connected after the start */
+	if (usbfs_count() < 2) usbfs_mount();      /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
 	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_AIMX, S_AIMY,
 	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV, S_RETRO, S_RESET, S_UPDATE, S_COUNT };
@@ -5543,7 +5571,7 @@ static int choose_source(void)
 /* the home screen's "Choose games folder": with a USB drive, first where the games are */
 static int pick_games_setup(void)
 {
-	if (!usbfs_mounted()) usbfs_mount();
+	if (usbfs_count() < 2) usbfs_mount();
 	if (!usbfs_mounted()) return pick_games_folder();
 	int src = choose_source();
 	if (src < 0) return 0;
