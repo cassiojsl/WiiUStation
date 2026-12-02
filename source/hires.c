@@ -26,6 +26,7 @@ extern void wiiustation_gpu_state(uint32_t *ex_regs, int *src_x, int *src_y, int
 extern void (*wiiustation_gpu_upload_hook)(int x, int y, int w, int h, const uint16_t *pix, int pitch);
 extern int wiiustation_gpu_rgb24(void);
 extern const uint16_t *wiiustation_gpu_vram(void);
+extern void wiiustation_gpu_screen(int *x, int *y, int *w, int *h);
 
 #define SCALE 2
 #define MAX_WORDS (1 << 20)            /* 4 MB of commands per frame at most; the rest of a frame is dropped */
@@ -234,11 +235,12 @@ static void rect(int x, int y, int w, int h, uint32_t c, int semi)
 
 /* ---- 1x VRAM copy and decoded texture pages ---- */
 static uint16_t *shadow;               /* 1024x512, little-endian as the core keeps it */
-static uint32_t ver[32], counter;      /* change stamp of each 64x256 block */
+#define TILES (16 * 32)                /* change stamps of 64x16 pieces of VRAM */
+static uint32_t ver[TILES], counter;
 static uint32_t lut[32768];            /* BGR555 -> packed colour, opaque */
 
 static inline unsigned le16(uint16_t v) { return SDL_SwapLE16(v); }
-static inline int blk(int x, int y) { return ((x >> 6) & 15) | ((y >> 8) & 1) << 4; }
+static inline int tile(int x, int y) { return ((x >> 6) & 15) | ((y >> 4) & 31) << 4; }
 
 static void bump(int x, int y, int w, int h)
 {
@@ -246,9 +248,9 @@ static void bump(int x, int y, int w, int h)
 	if (w > 1024) w = 1024;
 	if (h > 512) h = 512;
 	counter++;
-	for (int by = y >> 8; by <= (y + h - 1) >> 8; by++)
-		for (int bx = x >> 6; bx <= (x + w - 1) >> 6; bx++)
-			ver[(bx & 15) | (by & 1) << 4] = counter;
+	for (int ty = y >> 4; ty <= (y + h - 1) >> 4; ty++)
+		for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++)
+			ver[(tx & 15) | (ty & 31) << 4] = counter;
 }
 
 static void shadow_full(void)
@@ -259,19 +261,19 @@ static void shadow_full(void)
 	bump(0, 0, 1024, 512);
 }
 
-/* after a frame: blocks the core changed in other ways (drawing into texture areas) */
+/* after a frame: pieces the core changed in other ways (drawing into texture areas) */
 static void shadow_sync(void)
 {
 	const uint16_t *v = wiiustation_gpu_vram();
 	if (!shadow || !v) return;
-	for (int b = 0; b < 32; b++) {
-		int x = (b & 15) * 64, y = (b >> 4) * 256, diff = 0;
-		for (int j = 0; j < 256 && !diff; j++)
+	for (int t = 0; t < TILES; t++) {
+		int x = (t & 15) * 64, y = (t >> 4) * 16, diff = 0;
+		for (int j = 0; j < 16 && !diff; j++)
 			diff = memcmp(shadow + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
 		if (!diff) continue;
-		for (int j = 0; j < 256; j++)
+		for (int j = 0; j < 16; j++)
 			memcpy(shadow + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
-		ver[b] = ++counter;
+		ver[t] = ++counter;
 	}
 }
 
@@ -315,11 +317,16 @@ static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
 	bump(dx, dy, w, h);
 }
 
+/*
+ * A page is decoded only where it is used, in 16x16-texel cells.  A cell is decoded again when the VRAM under it
+ * (one 64x16 piece, as a cell is 16 texel lines) or under its palette has changed since.
+ */
 #define NPAGES 64
 enum { V_ALL, V_OPQ, V_STP };          /* every texel / those without the semi-transparency bit / those with it */
 typedef struct {
-	uint32_t key, win, mask;
-	uint32_t stamp[3];                 /* 0: not decoded */
+	uint32_t key, win;
+	int live;
+	uint32_t cell[3][256];             /* stamp of each decoded cell, 0: not decoded */
 	SDL_Texture *t[3];
 	unsigned used;
 } Page;
@@ -327,30 +334,7 @@ static Page pages[NPAGES];
 static uint32_t *decBuf;
 static unsigned frameNo;
 
-static uint32_t page_mask(uint32_t key)
-{
-	int tp = key & 0x1ff, depth = (tp >> 7) & 3;
-	int bx = (tp & 15) * 64, by = ((tp >> 4) & 1) * 256;
-	int wid = depth == 0 ? 64 : depth == 1 ? 128 : 256;
-	uint32_t m = 0;
-	for (int x = bx; x < bx + wid; x += 64) m |= 1u << blk(x & 1023, by);
-	if (depth < 2) {
-		int clut = key >> 16, cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
-		m |= 1u << blk(cx, cy);
-		if (depth == 1) m |= 1u << blk((cx + 255) & 1023, cy);
-	}
-	return m;
-}
-
-static uint32_t newest(uint32_t mask)
-{
-	uint32_t n = 0;
-	for (int b = 0; b < 32; b++)
-		if ((mask >> b & 1) && ver[b] > n) n = ver[b];
-	return n;
-}
-
-static void decode(Page *pg, int var)
+static void decode_rect(Page *pg, int var, int u0, int v0, int u1, int v1)
 {
 	int tp = pg->key & 0x1ff, depth = (tp >> 7) & 3;
 	int bx = (tp & 15) * 64, by = ((tp >> 4) & 1) * 256;
@@ -359,10 +343,10 @@ static void decode(Page *pg, int var)
 	int mx = (win & 31) * 8, my = (win >> 5 & 31) * 8, ox = (win >> 10 & 31) * 8, oy = (win >> 15 & 31) * 8;
 	const uint16_t *crow = shadow + cy * 1024;
 	uint32_t *o = decBuf;
-	for (int v = 0; v < 256; v++) {
+	for (int v = v0; v < v1; v++) {
 		int vv = (v & ~my) | (oy & my);
 		const uint16_t *row = shadow + ((by + vv) & 511) * 1024;
-		for (int u = 0; u < 256; u++) {
+		for (int u = u0; u < u1; u++) {
 			int uu = (u & ~mx) | (ox & mx);
 			unsigned t;
 			if (depth == 0) {
@@ -378,11 +362,23 @@ static void decode(Page *pg, int var)
 			*o++ = show ? lut[t & 0x7fff] : 0;
 		}
 	}
-	SDL_UpdateTexture(pg->t[var], NULL, decBuf, 256 * 4);
-	texDecodes++;
+	SDL_Rect r = { u0, v0, u1 - u0, v1 - v0 };
+	SDL_UpdateTexture(pg->t[var], &r, decBuf, (u1 - u0) * 4);
+	texDecodes += (unsigned)((u1 - u0) * (v1 - v0));
 }
 
-static SDL_Texture *texture(int tp, int clut, int var)
+static uint32_t newest_range(int x, int y, int w)
+{
+	uint32_t n = 0;
+	for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) {
+		uint32_t v = ver[tile(tx * 64 & 1023, y)];
+		if (v > n) n = v;
+	}
+	return n;
+}
+
+/* the page's texture, decoded at least over texels u0..u1, v0..v1 (inclusive) */
+static SDL_Texture *texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 {
 	if (!shadow || !decBuf) return NULL;
 	int depth = (tp >> 7) & 3;
@@ -391,17 +387,16 @@ static SDL_Texture *texture(int tp, int clut, int var)
 	Page *pg = NULL, *old = NULL;
 	for (int k = 0; k < NPAGES && !pg; k++) {
 		Page *q = &pages[k];
-		int live = q->stamp[0] | q->stamp[1] | q->stamp[2];
-		if (live && q->key == key && q->win == win) pg = q;
-		else if (!live) { if (!old || (old->stamp[0] | old->stamp[1] | old->stamp[2])) old = q; }   /* an empty one first */
-		else if (!old || ((old->stamp[0] | old->stamp[1] | old->stamp[2]) && q->used < old->used)) old = q;
+		if (q->live && q->key == key && q->win == win) pg = q;
+		else if (!q->live) { if (!old || old->live) old = q; }   /* an empty one first */
+		else if (!old || (old->live && q->used < old->used)) old = q;
 	}
 	if (!pg) {
 		pg = old;
 		pg->key = key;
 		pg->win = win;
-		pg->mask = page_mask(key);
-		pg->stamp[0] = pg->stamp[1] = pg->stamp[2] = 0;
+		pg->live = 1;
+		memset(pg->cell, 0, sizeof(pg->cell));
 	}
 	pg->used = frameNo;
 	if (!pg->t[var]) {
@@ -409,10 +404,35 @@ static SDL_Texture *texture(int tp, int clut, int var)
 		if (!pg->t[var]) return NULL;
 		SDL_SetTextureScaleMode(pg->t[var], SDL_ScaleModeNearest);
 	}
-	uint32_t n = newest(pg->mask);
-	if (!pg->stamp[var] || n > pg->stamp[var]) {
-		decode(pg, var);
-		pg->stamp[var] = counter ? counter : 1;
+	/* what the cells hang on: the palette, and with a texture window the whole page */
+	int bx = (tp & 15) * 64, by = ((tp >> 4) & 1) * 256;
+	int shift = depth == 0 ? 2 : depth == 1 ? 1 : 0;
+	uint32_t base = 0;
+	if (depth < 2) base = newest_range((clut & 63) * 16, (clut >> 6) & 511, depth == 0 ? 16 : 256);
+	if (win) {
+		for (int y = by; y < by + 256; y += 16) {
+			uint32_t n = newest_range(bx, y, 256 >> shift);
+			if (n > base) base = n;
+		}
+	}
+	int c0 = u0 >> 4, c1 = u1 >> 4, r0 = v0 >> 4, r1 = v1 >> 4;
+	int dc0 = 16, dc1 = -1, dr0 = 16, dr1 = -1;              /* cells to decode */
+	uint32_t *cs = pg->cell[var];
+	for (int r = r0; r <= r1; r++)
+		for (int c = c0; c <= c1; c++) {
+			uint32_t need = ver[tile((bx + ((c * 16) >> shift)) & 1023, by + r * 16)];
+			if (base > need) need = base;
+			if (cs[r * 16 + c] && cs[r * 16 + c] >= need) continue;
+			if (c < dc0) dc0 = c;
+			if (c > dc1) dc1 = c;
+			if (r < dr0) dr0 = r;
+			if (r > dr1) dr1 = r;
+		}
+	if (dc1 >= 0) {
+		decode_rect(pg, var, dc0 * 16, dr0 * 16, dc1 * 16 + 16, dr1 * 16 + 16);
+		uint32_t st = counter ? counter : 1;
+		for (int r = dr0; r <= dr1; r++)
+			for (int c = dc0; c <= dc1; c++) cs[r * 16 + c] = st;
 	}
 	return pg->t[var];
 }
@@ -437,19 +457,29 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 	static const int idx[6] = { 0, 1, 2, 1, 2, 3 };
 	int ni = nv == 4 ? 6 : 3;
 	texDraws++;
+	float fu0 = 1, fv0 = 1, fu1 = 0, fv1 = 0;
+	for (int i = 0; i < nv; i++) {
+		if (v[i].tex_coord.x < fu0) fu0 = v[i].tex_coord.x;
+		if (v[i].tex_coord.x > fu1) fu1 = v[i].tex_coord.x;
+		if (v[i].tex_coord.y < fv0) fv0 = v[i].tex_coord.y;
+		if (v[i].tex_coord.y > fv1) fv1 = v[i].tex_coord.y;
+	}
+	int u0 = (int)(fu0 * 256), v0 = (int)(fv0 * 256), u1 = (int)(fu1 * 256), v1 = (int)(fv1 * 256);
+	if (u1 > 255) u1 = 255;
+	if (v1 > 255) v1 = 255;
 	if (!semi) {
-		SDL_Texture *t = texture(tp, clut, V_ALL);
+		SDL_Texture *t = texture(tp, clut, V_ALL, u0, v0, u1, v1);
 		if (!t) return;
 		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
 		SDL_RenderGeometry(R, t, v, nv, idx, ni);
 		return;
 	}
-	SDL_Texture *t = texture(tp, clut, V_OPQ);
+	SDL_Texture *t = texture(tp, clut, V_OPQ, u0, v0, u1, v1);
 	if (t) {
 		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
 		SDL_RenderGeometry(R, t, v, nv, idx, ni);
 	}
-	t = texture(tp, clut, V_STP);
+	t = texture(tp, clut, V_STP, u0, v0, u1, v1);
 	if (!t) return;
 	int m = (ex[1] >> 5) & 3;
 	Uint8 a = semi_alpha(1);
@@ -618,7 +648,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	if (!tex_setup()) { ncmds = 0; return 0; }
 	if (resync) {
 		resync = 0;
-		for (int k = 0; k < NPAGES; k++) pages[k].stamp[0] = pages[k].stamp[1] = pages[k].stamp[2] = 0;
+		for (int k = 0; k < NPAGES; k++) pages[k].live = 0;
 		shadow_full();
 	}
 	frameNo++;
@@ -637,7 +667,9 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	set_clip();
 	replay();
 	SDL_RenderSetClipRect(R, NULL);
+	Uint64 t1 = SDL_GetPerformanceCounter();
 	shadow_sync();
+	Uint64 t2 = SDL_GetPerformanceCounter();
 
 	int sx, sy, hres, vres;
 	uint32_t real[8];
@@ -652,25 +684,43 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 		texDraws = texDecodes = 0;
 		return 0;
 	}
+	/* as the core's own picture (vout_update): the shown part of VRAM at its place in a hres x vres frame, black around */
+	if (hres > 0 && vres > 0 && hres <= 640 && vres <= 512) { w = (unsigned)hres; h = (unsigned)vres; }
+	int px, py, pw, ph;
+	wiiustation_gpu_screen(&px, &py, &pw, &ph);
+	if (px < 0) { pw += px; sx -= px; px = 0; }
+	if (py < 0) { ph += py; sy -= py; py = 0; }
+	if (pw > (int)w - px) pw = (int)w - px;
+	if (ph > (int)h - py) ph = (int)h - py;
 	SDL_SetRenderTarget(R, frameTex2);
 	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
-	SDL_Rect src = { sx * SCALE, sy * SCALE, (int)w * SCALE, (int)h * SCALE }, dst = { 0, 0, (int)w * SCALE, (int)h * SCALE };
-	SDL_RenderCopy(R, vramTex, &src, &dst);
+	if (px > 0 || py > 0 || pw < (int)w || ph < (int)h) {
+		SDL_SetRenderDrawColor(R, 0, 0, 0, 255);
+		SDL_RenderClear(R);
+	}
+	if (pw > 0 && ph > 0) {
+		SDL_Rect src = { (sx & 1023) * SCALE, (sy & 511) * SCALE, pw * SCALE, ph * SCALE };
+		SDL_Rect dst = { px * SCALE, py * SCALE, pw * SCALE, ph * SCALE };
+		SDL_RenderCopy(R, vramTex, &src, &dst);
+	}
 	SDL_SetRenderTarget(R, prev);
 	SDL_SetRenderDrawBlendMode(R, prevBlend);
 	SDL_SetRenderDrawColor(R, pr, pg, pb, pa);
 
 	static unsigned frames, decSum;
-	static double msSum, msMax;
-	double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+	static double msSum, msMax, syncSum;
+	double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
+	double ms = (double)(SDL_GetPerformanceCounter() - t0) * f;
 	msSum += ms;
+	syncSum += (double)(t2 - t1) * f;
 	if (ms > msMax) msMax = ms;
 	decSum += texDecodes;
 	if (++frames % 600 == 1) {
-		wlog("hires: frame %u, %d words, %u textured, %u decoded (%u in 600 frames), %.2f ms (avg %.2f, max %.2f)%s, display %d,%d %ux%u",
-		     frames, ncmds, texDraws, texDecodes, decSum, ms, msSum / (frames > 600 ? 600 : frames), msMax,
-		     dropped ? ", commands dropped" : "", sx, sy, w, h);
-		msSum = msMax = 0;
+		int nf = frames > 600 ? 600 : (int)frames;
+		wlog("hires: frame %u, %d words, %u textured, %u texels decoded (%u per frame), %.2f ms (avg %.2f of which VRAM sync %.2f, max %.2f)%s, shown %d,%d %dx%d at %d,%d in %ux%u",
+		     frames, ncmds, texDraws, texDecodes, decSum / nf, ms, msSum / nf, syncSum / nf, msMax,
+		     dropped ? ", commands dropped" : "", sx, sy, pw, ph, px, py, w, h);
+		msSum = msMax = syncSum = 0;
 		decSum = 0;
 	}
 	texDraws = texDecodes = 0;
