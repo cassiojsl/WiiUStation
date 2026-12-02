@@ -1,0 +1,82 @@
+diff --git a/libpcsxcore/lightrec/mem_wiiu.c b/libpcsxcore/lightrec/mem_wiiu.c
+--- a/libpcsxcore/lightrec/mem_wiiu.c
++++ b/libpcsxcore/lightrec/mem_wiiu.c
+@@ -17,6 +17,10 @@
+ 
+ void wiiu_clear_cache(void *start, void *end);
+ 
++/* WiiUStation: when the virtual memory cannot be mapped (the Cemu emulator has no OSGetMapVirtAddrRange), the
++ * plain buffers are used without mirrors: the memory LUTs handle the mirrors and the dynarec stays off. */
++static int psx_plain;
++
+ static void* wiiu_mmap(uint32_t requested_va, size_t length, void* backing_mem) {
+ 	if (length < OS_PAGE_SIZE) length = OS_PAGE_SIZE;
+ 
+@@ -34,7 +38,7 @@
+ }
+ 
+ static void wiiu_unmap(void* va, size_t length) {
+-	if (va == MAP_FAILED) return;
++	if (va == MAP_FAILED || psx_plain) return;
+ 	OSUnmapMemory((uint32_t)va, length);
+ 	OSFreeVirtAddr((uint32_t)va, length);
+ }
+@@ -59,8 +63,8 @@
+ 	if (!psx_mem || !psx_parallel || !psx_scratch || !psx_bios)
+ 		goto cleanup_allocations;
+ 
+-	uint32_t avail_va;
+-	uint32_t avail_va_size;
++	uint32_t avail_va = 0;
++	uint32_t avail_va_size = 0;
+ 	OSGetMapVirtAddrRange(&avail_va, &avail_va_size);
+ 	if (!avail_va || avail_va_size < 0x20000000)
+ 		goto cleanup_allocations;
+@@ -111,10 +115,20 @@
+ 	return 0;
+ 
+ cleanup_allocations:
++	if (psx_mem && psx_parallel && psx_scratch && psx_bios) {
++		psx_plain = 1;
++		psxRegs.ptrs.psxM = psx_mem;
++		psxRegs.ptrs.psxP = psx_parallel;
++		psxRegs.ptrs.psxH = psx_scratch;
++		psxRegs.ptrs.psxR = psx_bios;
++		code_buffer = NULL;
++		return 0;
++	}
+ 	free(psx_mem);
+ 	free(psx_parallel);
+ 	free(psx_scratch);
+ 	free(psx_bios);
++	psx_mem = psx_parallel = psx_scratch = psx_bios = NULL;
+ 	return -1;
+ }
+ 
+@@ -134,6 +148,8 @@
+ 	free(psx_parallel);
+ 	free(psx_scratch);
+ 	free(psx_bios);
++	psx_mem = psx_parallel = psx_scratch = psx_bios = NULL;
++	psx_plain = 0;
+ }
+ 
+ void lightrec_code_inv(void *ptr, uint32_t len)
+diff --git a/frontend/libretro.c b/frontend/libretro.c
+--- a/frontend/libretro.c
++++ b/frontend/libretro.c
+@@ -4174,6 +4174,14 @@
+    if (!__ctr_svchax)
+       Config.Cpu = CPU_INTERPRETER;
+ #endif
++#ifdef HW_WUP
++   /* WiiUStation: without a JIT area (no codegen, or the Cemu emulator) the dynarec cannot start */
++   {
++      extern void *wiiustation_jit_base(void);
++      if (!wiiustation_jit_base())
++         Config.Cpu = CPU_INTERPRETER;
++   }
++#endif
+    init_memcards();
+ 
+    ret |= emu_core_init();
