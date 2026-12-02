@@ -1436,9 +1436,11 @@ static int games_bases(const char **b)
 	int n = 0;
 	if (src != 1) b[n++] = cfg.games_dir;
 	if (src != 0) {
-		b[n++] = cfg.games_dir_usb;
-		if (usb2_active()) b[n++] = cfg.games_dir_usb2;
+		/* a folder on a drive that is not there is left out (no error, no empty list) */
+		if (usbfs_drive_mounted(!strncmp(cfg.games_dir_usb, "usb2:", 5))) b[n++] = cfg.games_dir_usb;
+		if (usb2_active() && strcmp(cfg.games_dir_usb2, cfg.games_dir_usb) && usbfs_drive_mounted(!strncmp(cfg.games_dir_usb2, "usb2:", 5))) b[n++] = cfg.games_dir_usb2;
 	}
+	if (!n) b[n++] = cfg.games_dir;       /* USB only, and the drive is gone: the SD card until it is back */
 	return n;
 }
 static const char *edir(const entry_t *e, const char *def) { return e->base ? e->base : def; }
@@ -2156,8 +2158,10 @@ static void list_details(const entry_t *e)
  * Opens in the games folder. B goes up one level and leaves the browser
  * once it is back in the games folder; the on-screen Back button always
  * leaves straight away. Returns 1 with the chosen file / folder in out. */
+static int gamesChecked;
 static int browse(const char *title, char *out, size_t outsz, int pickDir)
 {
+	if (usbfs_refresh()) { gamesChecked = 0; browsePath[0] = 0; }      /* a drive was plugged in or taken out */
 	entry_t *list = NULL;
 	int count;
 	list_t L = { 0, 0 };
@@ -5672,6 +5676,7 @@ int menu_run(void)
 			}
 		}
 	}
+	if (usbfs_refresh()) { gamesChecked = 0; browsePath[0] = 0; }      /* a drive was plugged in or taken out */
 	poll_buttons();
 	T.down = T.tapped = 0;
 	touchBlock = 1;

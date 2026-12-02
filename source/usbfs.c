@@ -114,6 +114,32 @@ int usbfs_mount(void)
 	return mountedCount;
 }
 
+/* A drive that was unplugged is dropped (its device is closed and unmounted), one that was plugged in is mounted.
+ * One 512-byte read per mounted drive, so it is cheap; called when the game list is opened, not every frame.
+ * Returns 1 when the set of drives changed. */
+int usbfs_refresh(void)
+{
+	static uint8_t probe[512] __attribute__((aligned(64)));
+	int changed = 0;
+	for (int s = 0; s < NSLOTS; s++) {
+		if (slotDrive[s] < 0) continue;
+		if (IFACE[s]->readSectors(0, 1, probe)) continue;
+		wlog("usb: %s was removed (%s:)", RAW_DEV[s], MOUNT_NAME[slotDrive[s]]);
+		fatUnmount(MOUNT_NAME[slotDrive[s]]);
+		driveSlot[slotDrive[s]] = -1;
+		slotDrive[s] = -1;
+		IFACE[s]->shutdown();
+		mountedCount--;
+		changed = 1;
+	}
+	if (mountedCount < NSLOTS) {
+		int before = mountedCount;
+		usbfs_mount();
+		if (mountedCount != before) changed = 1;
+	}
+	return changed;
+}
+
 int usbfs_mounted(void) { return mountedCount; }
 
 int usbfs_count(void) { return mountedCount; }
