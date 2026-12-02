@@ -1,13 +1,47 @@
-diff --git a/plugins/gpulib/gpu.c b/plugins/gpulib/gpu.c
 --- a/plugins/gpulib/gpu.c
 +++ b/plugins/gpulib/gpu.c
-@@ -833,6 +833,20 @@
+@@ -515,6 +515,9 @@
+   }
+ }
+ 
++/* WiiUStation: images written to VRAM, for the 2x picture */
++void (*wiiustation_gpu_upload_hook)(int x, int y, int w, int h, const uint16_t *pix, int pitch);
++
+ static int do_vram_io(struct psx_gpu *gpu, uint32_t *data, int count, int is_read)
+ {
+   int count_initial = count;
+@@ -530,6 +533,8 @@
+       count <= AGPU_DMA_MAX && w * h == count * 2)
+     async_queued = gpu_async_try_dma(gpu, data, count);
+   if (async_queued) {
++    if (wiiustation_gpu_upload_hook)
++      wiiustation_gpu_upload_hook(x, y, w, h, sdata, w);
+     gpu->dma.h = 0;
+     finish_vram_transfer(gpu, 0, 1);
+     return count;
+@@ -628,6 +633,12 @@
+     if (!is_async)
+       renderer_update_caches(gpu->dma_start.x, gpu->dma_start.y,
+                              gpu->dma_start.w, gpu->dma_start.h, 0);
++    if (!is_async && wiiustation_gpu_upload_hook) {
++      int ux = gpu->dma_start.x, uy = gpu->dma_start.y, uw = gpu->dma_start.w, uh = gpu->dma_start.h;
++      if (ux + uw > 1024) uw = 1024 - ux;
++      if (uy + uh > 512) uh = 512 - uy;
++      wiiustation_gpu_upload_hook(ux, uy, uw, uh, gpu->vram + uy * 1024 + ux, 1024);
++    }
+   }
+   if (gpu->gpu_state_change)
+     gpu->gpu_state_change(PGS_VRAM_TRANSFER_END, 0);
+@@ -833,6 +844,23 @@
    return pos;
  }
  
 +/* WiiUStation: the app can see every drawing command list as the renderer gets it (little-endian words), to draw
 + * it again itself (the 2x picture).  NULL: off. */
 +void (*wiiustation_gpu_cmd_hook)(const uint32_t *list, int count);
++/* ...and every image written to VRAM by the CPU (little-endian pixels, pitch in pixels) */
++
++int wiiustation_gpu_rgb24(void) { return !!(gpu.status & PSX_GPU_STATUS_RGB24); }
 +
 +/* the drawing state (E1-E6, host endian) and the displayed area of VRAM */
 +void wiiustation_gpu_state(uint32_t *ex_regs, int *src_x, int *src_y, int *hres, int *vres)
@@ -22,7 +56,16 @@ diff --git a/plugins/gpulib/gpu.c b/plugins/gpulib/gpu.c
  static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count,
      int *cycles_sum, int *cycles_last)
  {
-@@ -898,14 +912,19 @@
+@@ -884,6 +912,8 @@
+       *cycles_last = 0;
+       if (do_vram_copy_pre(gpu, data + pos, cycles_last))
+         do_vram_copy(gpu->vram, gpu->ex_regs, data + pos);
++      if (wiiustation_gpu_cmd_hook)
++        wiiustation_gpu_cmd_hook(data + pos, 4);
+       pos += 4;
+       continue;
+     case 0x00:
+@@ -898,14 +928,19 @@
      if (gpu->frameskip.active && gpu->frameskip.allow)
        pos += do_cmd_list_skip(gpu, data + pos, count - pos,
                 cycles_sum, cycles_last, &cmd);

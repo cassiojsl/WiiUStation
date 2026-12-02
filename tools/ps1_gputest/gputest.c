@@ -48,6 +48,8 @@ void main(void)
 		w(0x60ff00ff); w(xy(5, 200)); w(xy(30, 30));
 		w(0x40ffffff); w(xy(0, 239)); w(xy(319, 0));
 		w(0x50ff0000); w(xy(0, 0)); w(0x000000ff); w(xy(319, 239));
+		upload(250, 176, 64, 32, tex16);                 /* a picture written by the CPU, as videos are */
+		w(0x01000000); w(0x80000000); w(xy(640, 0)); w(xy(200, 4)); w(xy(48, 48));   /* VRAM copy */
 		for (volatile int d = 0; d < 200000; d++) ;
 	}
 }

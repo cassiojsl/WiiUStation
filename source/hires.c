@@ -5,8 +5,9 @@
  * command list it gets is also handed to us (gpulib hook), and drawn again here with SDL's GX2 renderer into a
  * VRAM-shaped texture at twice the size (2048x1024).  The displayed area of that texture is the picture.
  *
- * Drawn so far: fills, flat and gouraud triangles and quads, rectangles, lines, the four semi-transparency modes and
- * the drawing area / offset.  Not yet: textures (they are skipped), VRAM uploads and copies, mask bit, dithering.
+ * Drawn so far: fills, flat and gouraud triangles and quads, rectangles, lines, the four semi-transparency modes,
+ * the drawing area / offset, images written to VRAM by the CPU (videos, 2D pictures) and VRAM copies.  A 24-bit
+ * picture (most videos) is shown from the normal frame.  Not yet: textures (they are skipped), mask bit, dithering.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -16,42 +17,68 @@
 
 extern void (*wiiustation_gpu_cmd_hook)(const uint32_t *list, int count);
 extern void wiiustation_gpu_state(uint32_t *ex_regs, int *src_x, int *src_y, int *hres, int *vres);
+extern void (*wiiustation_gpu_upload_hook)(int x, int y, int w, int h, const uint16_t *pix, int pitch);
+extern int wiiustation_gpu_rgb24(void);
 
 #define SCALE 2
 #define MAX_WORDS (1 << 20)            /* 4 MB of commands per frame at most; the rest of a frame is dropped */
 
 static uint32_t *cmds;                 /* the frame's command words, little-endian as the core keeps them */
 static int ncmds, capcmds, dropped;
-static SDL_Texture *vramTex, *frameTex2;
+static SDL_Texture *vramTex, *frameTex2, *upTex, *copyTex;
+static uint32_t *upBuf;                /* an uploaded image converted to 32 bits */
 static int ready, failed;
 static uint32_t ex[8];                 /* drawing state (host endian) */
 static unsigned skippedTextured;
 
 static inline uint32_t le32(uint32_t v) { return SDL_SwapLE32(v); }
 
-static void hook(const uint32_t *list, int count)
+static int room(int count)
 {
 	if (ncmds + count > capcmds) {
 		int want = capcmds ? capcmds * 2 : 65536;
 		while (want < ncmds + count) want *= 2;
-		if (want > MAX_WORDS) { dropped = 1; return; }
+		if (want > MAX_WORDS) { dropped = 1; return 0; }
 		uint32_t *n = realloc(cmds, want * sizeof(uint32_t));
-		if (!n) { dropped = 1; return; }
+		if (!n) { dropped = 1; return 0; }
 		cmds = n;
 		capcmds = want;
 	}
+	return 1;
+}
+
+static void hook(const uint32_t *list, int count)
+{
+	if (!room(count)) return;
 	memcpy(cmds + ncmds, list, count * sizeof(uint32_t));
 	ncmds += count;
+}
+
+/* an image written to VRAM goes in the same stream, as the PS1 command would be (A0, position, size, pixels) */
+static void upload_hook(int x, int y, int w, int h, const uint16_t *pix, int pitch)
+{
+	if (w <= 0 || h <= 0) return;
+	int words = (w * h + 1) / 2;
+	if (!room(3 + words)) return;
+	cmds[ncmds++] = le32(0xa0000000);
+	cmds[ncmds++] = le32((uint32_t)y << 16 | (uint32_t)x);
+	cmds[ncmds++] = le32((uint32_t)h << 16 | (uint32_t)w);
+	uint16_t *d = (uint16_t *)(cmds + ncmds);
+	for (int j = 0; j < h; j++) memcpy(d + j * w, pix + j * pitch, w * 2);
+	if ((w * h) & 1) d[w * h] = 0;
+	ncmds += words;
 }
 
 void hires_enable(int on)
 {
 	if (on && !failed) {
 		wiiustation_gpu_cmd_hook = hook;
+		wiiustation_gpu_upload_hook = upload_hook;
 		int a, b, c, d;
 		wiiustation_gpu_state(ex, &a, &b, &c, &d);
 	} else {
 		wiiustation_gpu_cmd_hook = NULL;
+		wiiustation_gpu_upload_hook = NULL;
 	}
 	ncmds = 0;
 }
@@ -76,6 +103,14 @@ static int setup(SDL_Renderer *r)
 		hires_enable(0);
 		return 0;
 	}
+	/* uploads: a 1x image converted on the CPU and scaled up by the GPU; copies: through a second VRAM texture */
+	upTex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 1024, 512);
+	copyTex = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, 1024 * SCALE, 512 * SCALE);
+	upBuf = malloc(1024 * 512 * 4);
+	if (!upTex || !copyTex || !upBuf) wlog("hires: no texture for VRAM uploads/copies (%s)", SDL_GetError());
+	if (upTex) { SDL_SetTextureBlendMode(upTex, SDL_BLENDMODE_NONE); SDL_SetTextureScaleMode(upTex, SDL_ScaleModeNearest); }
+	if (copyTex) { SDL_SetTextureBlendMode(copyTex, SDL_BLENDMODE_NONE); SDL_SetTextureScaleMode(copyTex, SDL_ScaleModeNearest); }
+	SDL_SetTextureScaleMode(vramTex, SDL_ScaleModeNearest);
 	SDL_SetTextureBlendMode(vramTex, SDL_BLENDMODE_NONE);
 	SDL_SetTextureBlendMode(frameTex2, SDL_BLENDMODE_NONE);
 	SDL_Texture *prev = SDL_GetRenderTarget(r);
@@ -184,6 +219,41 @@ static void rect(int x, int y, int w, int h, uint32_t c, int semi)
 	SDL_RenderGeometry(R, NULL, v, 4, idx, 6);
 }
 
+static void upload(int x, int y, int w, int h, const uint8_t *px)
+{
+	if (!upTex || !upBuf || w > 1024 || h > 512) return;
+	for (int k = 0; k < w * h; k++) {
+		unsigned v = px[k * 2] | px[k * 2 + 1] << 8;       /* little-endian BGR555 */
+		unsigned r = (v & 31) << 3, g = (v >> 5 & 31) << 3, b = (v >> 10 & 31) << 3;
+		upBuf[k] = 0xff000000u | (r | r >> 5) << 16 | (g | g >> 5) << 8 | (b | b >> 5);
+	}
+	SDL_Rect src = { 0, 0, w, h }, dst = { x * SCALE, y * SCALE, w * SCALE, h * SCALE };
+	SDL_UpdateTexture(upTex, &src, upBuf, w * 4);
+	SDL_RenderSetClipRect(R, NULL);
+	set_blend(0);
+	SDL_RenderCopy(R, upTex, &src, &dst);
+	set_clip();
+}
+
+static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
+{
+	if (!copyTex) return;
+	if (sx + w > 1024) w = 1024 - sx;
+	if (dx + w > 1024) w = 1024 - dx;
+	if (sy + h > 512) h = 512 - sy;
+	if (dy + h > 512) h = 512 - dy;
+	if (w <= 0 || h <= 0) return;
+	SDL_Rect a = { sx * SCALE, sy * SCALE, w * SCALE, h * SCALE }, t = { 0, 0, w * SCALE, h * SCALE };
+	SDL_Rect b = { dx * SCALE, dy * SCALE, w * SCALE, h * SCALE };
+	SDL_RenderSetClipRect(R, NULL);
+	set_blend(0);
+	SDL_SetRenderTarget(R, copyTex);
+	SDL_RenderCopy(R, vramTex, &a, &t);
+	SDL_SetRenderTarget(R, vramTex);
+	SDL_RenderCopy(R, copyTex, &t, &b);
+	set_clip();
+}
+
 static void replay(void)
 {
 	int i = 0;
@@ -241,7 +311,15 @@ static void replay(void)
 			if (tex) skippedTextured++;
 			else rect(x, y, w, h, w0 & 0xffffff, semi);
 		} else if (cmd >= 0x80 && cmd <= 0x9f) {
-			n = 4;                                               /* VRAM copy: not yet */
+			uint32_t s0 = le32(cmds[i + 1]), d0 = le32(cmds[i + 2]), sz = le32(cmds[i + 3]);
+			vram_copy(s0 & 0x3ff, (s0 >> 16) & 0x1ff, d0 & 0x3ff, (d0 >> 16) & 0x1ff,
+			          (int)(((sz & 0xffff) - 1) & 0x3ff) + 1, (int)(((sz >> 16) - 1) & 0x1ff) + 1);
+			n = 4;
+		} else if (cmd == 0xa0) {
+			uint32_t p = le32(cmds[i + 1]), sz = le32(cmds[i + 2]);
+			int x = p & 0xffff, y = p >> 16, w = sz & 0xffff, h = sz >> 16;
+			upload(x, y, w, h, (const uint8_t *)(cmds + i + 3));
+			n = 3 + (w * h + 1) / 2;
 		} else if (cmd >= 0xe1 && cmd <= 0xe6) {
 			ex[cmd & 7] = w0;
 			if (cmd == 0xe3 || cmd == 0xe4) set_clip();
@@ -256,6 +334,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	R = (SDL_Renderer *)renderer;
 	if (!hires_active() || !setup(R)) { ncmds = 0; return 0; }
 	if (w > 640 || h > 512) { ncmds = 0; return 0; }
+	int rgb24 = wiiustation_gpu_rgb24();
 	SDL_Texture *prev = SDL_GetRenderTarget(R);
 	SDL_BlendMode prevBlend;
 	SDL_GetRenderDrawBlendMode(R, &prevBlend);
@@ -276,6 +355,14 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	uint32_t real[8];
 	wiiustation_gpu_state(real, &sx, &sy, &hres, &vres);
 	memcpy(ex, real, sizeof(ex));                            /* back in step with the core (skipped frames, etc.) */
+	if (rgb24) {                                             /* a 24-bit picture (videos): the normal frame */
+		SDL_SetRenderTarget(R, prev);
+		SDL_SetRenderDrawBlendMode(R, prevBlend);
+		SDL_SetRenderDrawColor(R, pr, pg, pb, pa);
+		ncmds = 0;
+		dropped = 0;
+		return 0;
+	}
 	SDL_SetRenderTarget(R, frameTex2);
 	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
 	SDL_Rect src = { sx * SCALE, sy * SCALE, (int)w * SCALE, (int)h * SCALE }, dst = { 0, 0, (int)w * SCALE, (int)h * SCALE };
