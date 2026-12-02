@@ -23,7 +23,7 @@ flatpak --user info $CEMU >/dev/null 2>&1 || flatpak --user install -y --noninte
 export DISPLAY=${DISPLAY:-:99}
 pgrep -x Xvfb >/dev/null || { Xvfb "$DISPLAY" -screen 0 1280x720x24 >/dev/null 2>&1 & sleep 2; }
 pgrep -x openbox >/dev/null || { openbox >/dev/null 2>&1 & sleep 1; }
-[ -S /run/dbus/system_bus_socket ] || { mkdir -p /run/dbus; dbus-daemon --system --fork; }
+pgrep -f "dbus-daemon --system" >/dev/null || { mkdir -p /run/dbus; rm -f /run/dbus/pid /run/dbus/system_bus_socket; dbus-daemon --system --fork; }
 
 # Cemu's first start writes its settings (and shows a setup window): start it once and close it
 if [ ! -f "$CONF" ]; then

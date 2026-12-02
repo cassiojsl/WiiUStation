@@ -1666,7 +1666,7 @@ int emu_game_loaded(void) { return loaded; }
 const char *emu_game_path(void) { return gamePath; }
 const char *emu_game_id(void) { return gameId; }
 const char *emu_game_name(void) { return gameName; }
-void emu_reset(void) { if (loaded) retro_reset(); }
+void emu_reset(void) { if (loaded) { retro_reset(); hires_resync(); } }
 
 static void state_path(int slot, char *out, size_t sz)
 {
@@ -1718,7 +1718,7 @@ int emu_state_load(int slot)
 	state_path(slot, path, sizeof(path));
 	if (read_file(path, buf, size) > 0) {
 		ok = retro_unserialize(buf, size);
-		if (ok) ra_reset();
+		if (ok) { ra_reset(); hires_resync(); }
 	}
 	free(buf);
 	if (slot >= 0) wlog(ok ? "state loaded (slot %d)" : "could not load the state (slot %d)", slot);
