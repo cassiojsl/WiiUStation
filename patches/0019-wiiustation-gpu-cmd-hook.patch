@@ -1,0 +1,51 @@
+diff --git a/plugins/gpulib/gpu.c b/plugins/gpulib/gpu.c
+--- a/plugins/gpulib/gpu.c
++++ b/plugins/gpulib/gpu.c
+@@ -833,6 +833,20 @@
+   return pos;
+ }
+ 
++/* WiiUStation: the app can see every drawing command list as the renderer gets it (little-endian words), to draw
++ * it again itself (the 2x picture).  NULL: off. */
++void (*wiiustation_gpu_cmd_hook)(const uint32_t *list, int count);
++
++/* the drawing state (E1-E6, host endian) and the displayed area of VRAM */
++void wiiustation_gpu_state(uint32_t *ex_regs, int *src_x, int *src_y, int *hres, int *vres)
++{
++  memcpy(ex_regs, gpu.ex_regs, sizeof(gpu.ex_regs));
++  *src_x = gpu.screen.src_x;
++  *src_y = gpu.screen.src_y;
++  *hres = gpu.screen.hres;
++  *vres = gpu.screen.vres;
++}
++
+ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count,
+     int *cycles_sum, int *cycles_last)
+ {
+@@ -898,14 +912,19 @@
+     if (gpu->frameskip.active && gpu->frameskip.allow)
+       pos += do_cmd_list_skip(gpu, data + pos, count - pos,
+                cycles_sum, cycles_last, &cmd);
+-    else if (gpu_async_enabled(gpu)) {
+-      pos += gpu_async_do_cmd_list(gpu, data + pos, count - pos,
+-               cycles_sum, cycles_last, &cmd, &vram_dirty);
+-    }
+     else {
+-      pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
+-               cycles_sum, cycles_last, &cmd);
+-      vram_dirty = 1;
++      int pos0 = pos;
++      if (gpu_async_enabled(gpu)) {
++        pos += gpu_async_do_cmd_list(gpu, data + pos, count - pos,
++                 cycles_sum, cycles_last, &cmd, &vram_dirty);
++      }
++      else {
++        pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
++                 cycles_sum, cycles_last, &cmd);
++        vram_dirty = 1;
++      }
++      if (wiiustation_gpu_cmd_hook && pos > pos0)
++        wiiustation_gpu_cmd_hook(data + pos0, pos - pos0);
+     }
+ 
+     if (cmd == -1)

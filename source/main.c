@@ -140,6 +140,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "hires_fast", &cfg.hires_fast, 0, 2 },
 	{ "menumusic",  &cfg.menumusic,  0, 1 },
 	{ "tex565",     &cfg.tex565,     0, 1 },
+	{ "hires_test", &cfg.hires_test, 0, 1 },
 	{ "p1first",    &cfg.p1first,    0, 1 },
 	{ "pointer",    &cfg.pointer,    0, 2 },
 	{ "region",     &cfg.region,     0, 2 },
@@ -2343,6 +2344,7 @@ static void run_game(void)
 	log_controllers(1);
 	wiiu_home_button_ingame(1);
 	video_set_ingame(1);
+	hires_enable(cfg.hires_test);
 	video_set_vsync(cfg.vsync);
 	audio_prime();
 	audio_pause(!cfg.audio);
@@ -2555,6 +2557,7 @@ wlog("spu %s", d);
 	audio_pause(1);
 	for (int i = 0; i < WIIU_MAX_PADS; i++) wiiu_input_rumble(i, 0);
 	wiiu_home_button_ingame(0);
+	hires_enable(0);
 	video_set_ingame(0);
 	video_set_vsync(1);         /* the menu always waits for the refresh */
 	emu_save_memcards();

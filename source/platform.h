@@ -99,6 +99,7 @@ typedef struct {
 	int deadzone;       /* analog stick dead zone, in 5% steps */
 	int multitap;       /* 4 players on port 1 */
 	int tex565;         /* 16-bit picture sent to the screen without converting it */
+	int hires_test;     /* experimental: 2x picture drawn by the GPU (settings.cfg only, proof of concept) */
 	int menumusic;      /* soft background music in the menus */
 	int hires_fast;     /* 640x480 frames: 0 full, 1 half the lines when slow (auto), 2 always */
 	int p1first;        /* player 1: 0 the GamePad (when on), 1 the first Pro/Classic/Wii Remote */
@@ -368,6 +369,11 @@ void net_wait_idle(int maxMs);         /* wait (at most maxMs) for downloads in 
 int usbfs_mount(void);       /* the FAT32 USB drive as "usb:/" (0 when there is none) */
 int usbfs_mounted(void);
 void usbfs_unmount(void);
+
+/* hires.c: 2x picture drawn by the GPU (proof of concept) */
+void hires_enable(int on);
+int hires_active(void);
+int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int *th);
 const char *emu_load_error(void);      /* why the last game did not load */
 void update_install_on_exit(void);   /* swap the file and restart when the app closes */
 int update_pending(void);

@@ -291,6 +291,17 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 	static unsigned n;
 	if (!data || !w || !h) { framesNull++; return; }   /* duped frame */
 	framesIn++;
+	{
+		/* experimental 2x picture drawn by the GPU: it takes the place of the core's frame */
+		void *t; int tw, th;
+		if (hires_frame(renderer, w, h, &t, &tw, &th)) {
+			frameTex = (SDL_Texture *)t;
+			frameW = tw;
+			frameH = th;
+			haveFrame = 1;
+			return;
+		}
+	}
 	if (w > TEX_W) w = TEX_W;
 	if (h > TEX_H) h = TEX_H;
 	if (halveOn && h >= 400) {          /* hi-res: every other line, half the work (a field of an interlaced picture) */
