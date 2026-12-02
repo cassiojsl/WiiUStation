@@ -32,7 +32,7 @@
    }
    if (gpu->gpu_state_change)
      gpu->gpu_state_change(PGS_VRAM_TRANSFER_END, 0);
-@@ -833,6 +844,23 @@
+@@ -833,6 +844,24 @@
    return pos;
  }
  
@@ -42,6 +42,7 @@
 +/* ...and every image written to VRAM by the CPU (little-endian pixels, pitch in pixels) */
 +
 +int wiiustation_gpu_rgb24(void) { return !!(gpu.status & PSX_GPU_STATUS_RGB24); }
++const uint16_t *wiiustation_gpu_vram(void) { return gpu.vram; }
 +
 +/* the drawing state (E1-E6, host endian) and the displayed area of VRAM */
 +void wiiustation_gpu_state(uint32_t *ex_regs, int *src_x, int *src_y, int *hres, int *vres)
@@ -56,7 +57,7 @@
  static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count,
      int *cycles_sum, int *cycles_last)
  {
-@@ -884,6 +912,8 @@
+@@ -884,6 +913,8 @@
        *cycles_last = 0;
        if (do_vram_copy_pre(gpu, data + pos, cycles_last))
          do_vram_copy(gpu->vram, gpu->ex_regs, data + pos);
@@ -65,7 +66,7 @@
        pos += 4;
        continue;
      case 0x00:
-@@ -898,14 +928,19 @@
+@@ -898,14 +929,19 @@
      if (gpu->frameskip.active && gpu->frameskip.allow)
        pos += do_cmd_list_skip(gpu, data + pos, count - pos,
                 cycles_sum, cycles_last, &cmd);
