@@ -4,8 +4,11 @@
 
 ### Added
 - Two USB drives at once. A FAT32 drive in each USB slot is now mounted: the first as `usb:` and
-  the second as `usb2:`. With two drives connected, the "USB games folder" picker starts at a
-  list of USB1 / USB2 so a games folder can be chosen on either one.
+  the second as `usb2:`. The game list shows the SD card and every USB drive that is set up
+  together (SD + USB1 + USB2); with one USB drive or only the SD card it works as before.
+- When a second USB drive is found during the games folder setup, you are asked for its folder,
+  or you can skip it and go on with one drive. Settings has a "USB 2 games folder" item to
+  choose it later (left: stop using it).
 
 ## v1.0.6
 

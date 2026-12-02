@@ -128,6 +128,8 @@ typedef struct {
 	int map[16];        /* PSX button (RETRO_DEVICE_ID_JOYPAD_*) -> WIIU_BTN bit index */
 	char games_dir[256];  /* folder the game browser opens (on the SD card) */
 	char games_dir_usb[256]; /* the same on the USB drive ("usb:" is its root) */
+	char games_dir_usb2[256];/* and on a second USB drive ("usb2:") */
+	int usb2_use;         /* the second drive's folder is chosen (0 = skipped: only the first drive is used) */
 	int games_src;        /* where the games are: 0 SD, 1 USB, 2 both */
 	int games_chosen;     /* 1 once the user chose the games folder (until then the home screen asks) */
 } wiiu_settings;
