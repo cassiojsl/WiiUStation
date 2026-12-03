@@ -10,6 +10,7 @@
  * The password is typed once and never stored: the site answers with a token, and that is what is kept.
  */
 #include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
 #include <coreinit/thread.h>
 #include <curl/curl.h>
 #include <stdio.h>
@@ -100,14 +101,22 @@ static size_t mem_write(void *d, size_t sz, size_t nm, void *ud)
 	return k;
 }
 
-/* ---- the achievements' icons: downloaded in the background (core 0, low priority), kept on the card ---- */
+/* ---- the achievements' icons: downloaded in the background (core 0, low priority), kept on the card ----
+ * Three kinds: the icon of a card shown now (an unlock, the game's start) is fetched at once, even while the game
+ * runs: then into memory, written to the card once the game stops; the other icons of the loaded game are fetched
+ * whenever no game runs; the icons of other games only while an achievements screen is open. */
 #define BQ_MAX 1024
-typedef struct { char url[128]; char path[192]; } bq_t;
+enum { IC_OTHER, IC_GAME, IC_NOW };
+typedef struct { char url[128]; char path[192]; int kind; } bq_t;
 static bq_t bq[BQ_MAX];
 static int bqHead, bqCount;                 /* a ring: the next one to download, how many wait */
 static SDL_mutex *bmtx;
 static SDL_cond *bcnd;
 static SDL_Thread *bworker;
+
+/* icons fetched while a game ran: kept in memory until they are written to the card */
+#define MEMICONS 16
+static struct { char path[192]; unsigned char *data; size_t len; } memIcon[MEMICONS];
 
 static void badge_path(const char *url, char *path, size_t n)
 {
@@ -121,17 +130,24 @@ static int file_ready(const char *p)
 	return stat(p, &st) == 0 && st.st_size > 0;
 }
 
-static void icon_enqueue(const char *url, const char *path)
+static void icon_enqueue(const char *url, const char *path, int kind)
 {
 	/* no look at the card here (this runs on the screen's thread): the worker skips the icons it already has */
 	if (!url || !url[0] || strlen(url) >= sizeof(bq[0].url)) return;
 	SDL_LockMutex(bmtx);
-	for (int i = 0; i < bqCount; i++)              /* already waiting */
-		if (!strcmp(bq[(bqHead + i) % BQ_MAX].path, path)) { SDL_UnlockMutex(bmtx); return; }
+	for (int i = 0; i < bqCount; i++) {            /* already waiting: it may be wanted sooner now */
+		bq_t *q = &bq[(bqHead + i) % BQ_MAX];
+		if (!strcmp(q->path, path)) {
+			if (kind > q->kind) { q->kind = kind; SDL_CondSignal(bcnd); }
+			SDL_UnlockMutex(bmtx);
+			return;
+		}
+	}
 	if (bqCount < BQ_MAX) {
 		bq_t *q = &bq[(bqHead + bqCount) % BQ_MAX];
 		snprintf(q->url, sizeof(q->url), "%s", url);
 		snprintf(q->path, sizeof(q->path), "%s", path);
+		q->kind = kind;
 		bqCount++;
 		SDL_CondSignal(bcnd);
 	}
@@ -154,21 +170,74 @@ void ra_icon_needed(const char *path)
 	SDL_UnlockMutex(bmtx);
 }
 
-static void badge_enqueue(const char *url)
+static void badge_enqueue(const char *url, int kind)
 {
 	char path[192];
 	if (!url || !url[0]) return;
 	badge_path(url, path, sizeof(path));
-	icon_enqueue(url, path);
+	icon_enqueue(url, path, kind);
 }
 
-/* the icons are downloaded only while an achievements screen is open (it shows icons): the card stays free
- * for the menu and the games the rest of the time */
 static volatile uint32_t iconsShownAt;
 void ra_icons_shown(void) { iconsShownAt = SDL_GetTicks() | 1; }
 static int icons_shown(void) { return iconsShownAt && SDL_GetTicks() - iconsShownAt < 1000; }
 
+/* an icon fetched while the game ran, as a picture (NULL if there is none) */
+void *ra_icon_from_memory(const char *path)
+{
+	SDL_Surface *sf = NULL;
+	if (!path || !path[0] || !bmtx) return NULL;
+	SDL_LockMutex(bmtx);
+	for (int i = 0; i < MEMICONS && !sf; i++)
+		if (memIcon[i].data && !strcmp(memIcon[i].path, path))
+			sf = IMG_Load_RW(SDL_RWFromConstMem(memIcon[i].data, (int)memIcon[i].len), 1);
+	SDL_UnlockMutex(bmtx);
+	return sf;
+}
+
 static size_t file_write(void *d, size_t sz, size_t nm, void *ud) { return fwrite(d, sz, nm, (FILE *)ud); }
+
+/* the next icon this moment allows (-1: none), taken out of the queue; called with bmtx held */
+static int pick_icon(bq_t *out, int running, int shown)
+{
+	int best = -1;
+	for (int i = 0; i < bqCount && best < 0; i++)          /* a card shown now first */
+		if (bq[(bqHead + i) % BQ_MAX].kind == IC_NOW) best = i;
+	for (int i = 0; i < bqCount && best < 0; i++) {
+		int k = bq[(bqHead + i) % BQ_MAX].kind;
+		if (!running && (k == IC_GAME || shown)) best = i;
+	}
+	if (best < 0) return -1;
+	*out = bq[(bqHead + best) % BQ_MAX];
+	for (int k = best; k > 0; k--) bq[(bqHead + k) % BQ_MAX] = bq[(bqHead + k - 1) % BQ_MAX];
+	bqHead = (bqHead + 1) % BQ_MAX;
+	bqCount--;
+	return 0;
+}
+
+/* the icons kept in memory go to the card (no game running) */
+static void write_mem_icons(void)
+{
+	for (int i = 0; i < MEMICONS; i++) {
+		SDL_LockMutex(bmtx);
+		unsigned char *d = memIcon[i].data;
+		size_t n = memIcon[i].len;
+		char path[192];
+		snprintf(path, sizeof(path), "%s", memIcon[i].path);
+		SDL_UnlockMutex(bmtx);
+		if (!d || emu_running_now()) continue;
+		char tmp[200];
+		snprintf(tmp, sizeof(tmp), "%s.part", path);
+		FILE *f = fopen(tmp, "wb");
+		int ok = f && fwrite(d, 1, n, f) == n;
+		if (f) ok = fclose(f) == 0 && ok;
+		if (ok) rename(tmp, path); else remove(tmp);
+		SDL_LockMutex(bmtx);
+		memIcon[i].data = NULL;                  /* from the card from now on */
+		SDL_UnlockMutex(bmtx);
+		free(d);
+	}
+}
 
 static int badge_worker(void *ud)
 {
@@ -177,35 +246,67 @@ static int badge_worker(void *ud)
 	OSSetThreadPriority(OSGetCurrentThread(), 26);
 	CURL *c = NULL;                                   /* one connection for all the icons */
 	for (;;) {
+		bq_t q;
+		int running = 1, got = 0;
 		SDL_LockMutex(bmtx);
-		while (!bqCount && !quitWorker) SDL_CondWait(bcnd, bmtx);
-		if (quitWorker) { SDL_UnlockMutex(bmtx); break; }
-		bq_t q = bq[bqHead];
-		bqHead = (bqHead + 1) % BQ_MAX;
-		bqCount--;
+		for (;;) {
+			if (quitWorker) break;
+			running = emu_running_now();
+			got = pick_icon(&q, running, icons_shown()) == 0;
+			if (got) break;
+			SDL_CondWaitTimeout(bcnd, bmtx, 250);   /* the moment changes too: look again */
+			int pending = 0;
+			for (int i = 0; i < MEMICONS; i++) pending |= memIcon[i].data != NULL;
+			if (pending && !emu_running_now()) break;
+		}
 		SDL_UnlockMutex(bmtx);
-		if (file_ready(q.path)) continue;
-		/* nothing is written to the card while the game runs: the icons wait for the menu (or the game's end) */
-		while (emu_running_now() && !quitWorker) SDL_Delay(250);
-		/* and only while an achievements screen is open: the rest wait for the next visit */
-		while (!icons_shown() && !quitWorker) SDL_Delay(250);
 		if (quitWorker) break;
+		if (!running) write_mem_icons();
+		if (!got) continue;
+		if (file_ready(q.path)) continue;
+		int inMem = 0;
+		SDL_LockMutex(bmtx);
+		for (int i = 0; i < MEMICONS; i++) inMem |= memIcon[i].data && !strcmp(memIcon[i].path, q.path);
+		SDL_UnlockMutex(bmtx);
+		if (inMem) continue;
 		if (!c) c = curl_easy_init();
 		if (!c) continue;
-		char tmp[200];
-		snprintf(tmp, sizeof(tmp), "%s.part", q.path);
-		FILE *f = fopen(tmp, "wb");
-		if (!f) continue;
 		long code = 0;
 		curl_easy_setopt(c, CURLOPT_URL, q.url);
-		curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, file_write);
-		curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
 		curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
 		curl_easy_setopt(c, CURLOPT_CAINFO, CA_FILE);
 		curl_easy_setopt(c, CURLOPT_USERAGENT, "WiiUStation");
 		curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
 		curl_easy_setopt(c, CURLOPT_TIMEOUT, 20L);
 		curl_easy_setopt(c, CURLOPT_MAXFILESIZE, 512L * 1024);
+		if (emu_running_now()) {
+			/* the game runs: nothing is written to the card now, the icon is kept in memory */
+			mem_t m = { NULL, 0, 0 };
+			curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, mem_write);
+			curl_easy_setopt(c, CURLOPT_WRITEDATA, &m);
+			CURLcode rc = (CURLcode)net_perform(c, 0);
+			if (rc == CURLE_OK) curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+			int stored = 0;
+			if (rc == CURLE_OK && code == 200 && m.n) {
+				SDL_LockMutex(bmtx);
+				for (int i = 0; i < MEMICONS && !stored; i++)
+					if (!memIcon[i].data) {
+						snprintf(memIcon[i].path, sizeof(memIcon[i].path), "%s", q.path);
+						memIcon[i].data = (unsigned char *)m.p;
+						memIcon[i].len = m.n;
+						stored = 1;
+					}
+				SDL_UnlockMutex(bmtx);
+			}
+			if (!stored) free(m.p);
+			continue;
+		}
+		char tmp[200];
+		snprintf(tmp, sizeof(tmp), "%s.part", q.path);
+		FILE *f = fopen(tmp, "wb");
+		if (!f) continue;
+		curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, file_write);
+		curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
 		CURLcode rc = (CURLcode)net_perform(c, 0);
 		if (rc == CURLE_OK) curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
 		int ok = fflush(f) == 0;
@@ -233,7 +334,7 @@ static void badges_prefetch(void)
 				if (a->id >= RA_WARNING_ID) continue;
 				int want = pass == 0 ? (a->unlocked ? RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED : RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE)
 				                     : (a->unlocked ? RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE : RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED);
-				if (rc_client_achievement_get_image_url(a, want, url, sizeof(url)) == RC_OK) badge_enqueue(url);
+				if (rc_client_achievement_get_image_url(a, want, url, sizeof(url)) == RC_OK) badge_enqueue(url, IC_GAME);
 			}
 	rc_client_destroy_achievement_list(l);
 }
@@ -395,7 +496,7 @@ static void event_handler(const rc_client_event_t *ev, rc_client_t *cl)
 			snprintf(m, sizeof(m), "%s %s (%u)", tr("Achievement unlocked:"), ev->achievement->title, ev->achievement->points);
 			char url[128], icon[192] = "", line[160];
 			if (rc_client_achievement_get_image_url(ev->achievement, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED, url, sizeof(url)) == RC_OK) {
-				badge_enqueue(url);                       /* if it is not on the card yet */
+				badge_enqueue(url, IC_NOW);               /* shown now: fetched even while the game runs */
 				badge_path(url, icon, sizeof(icon));
 			}
 			snprintf(line, sizeof(line), "%s  -  %u %s", tr("Achievement unlocked"), ev->achievement->points, tr("points"));
@@ -594,7 +695,7 @@ static void game_loaded(int result, const char *error, rc_client_t *cl, void *ud
 			if (show && g && rc_client_game_get_image_url(g, url, sizeof(url)) == RC_OK) {
 				const char *b = strrchr(url, '/');
 				snprintf(icon, sizeof(icon), "%s/game_%s", RA_BADGE_DIR, b ? b + 1 : "icon.png");
-				icon_enqueue(url, icon);          /* first in the queue: it is shown now */
+				icon_enqueue(url, icon, IC_NOW);  /* shown now: fetched even while the game runs */
 			}
 			if (!show) {
 				/* nothing to show */
@@ -736,7 +837,7 @@ static void prog_titles_done(const rc_api_server_response_t *resp, void *ud)
 			if (e->image_url && e->image_url[0]) {
 				const char *b = strrchr(e->image_url, '/');
 				snprintf(prog[k].icon, sizeof(prog[k].icon), "%s/game_%s", RA_BADGE_DIR, b ? b + 1 : "icon.png");
-				icon_enqueue(e->image_url, prog[k].icon);
+				icon_enqueue(e->image_url, prog[k].icon, IC_OTHER);
 			}
 		}
 	}
@@ -847,7 +948,7 @@ static void gach_unlocks_done(const rc_api_server_response_t *resp, void *ud)
 		const char *u = gachUrl[k][gach[k].unlocked ? 0 : 1];
 		if (!u[0]) continue;
 		badge_path(u, gach[k].icon, sizeof(gach[k].icon));
-		badge_enqueue(u);
+		badge_enqueue(u, IC_OTHER);
 	}
 	gachState = 2;
 }
