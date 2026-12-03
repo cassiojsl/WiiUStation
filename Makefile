@@ -48,7 +48,10 @@ APP_VERSION	?=	$(shell git describe --tags --always 2>/dev/null || echo dev)
 # options, see source/devtools). Never used for releases: without it none of that code is compiled.
 DEV		?=	0
 ifeq ($(DEV),1)
+# once: the build dir's make reads this file again with APP_VERSION exported
+ifeq ($(filter %-dev,$(APP_VERSION)),)
 APP_VERSION	:=	$(APP_VERSION)-dev
+endif
 endif
 export APP_VERSION
 

@@ -2349,10 +2349,13 @@ static int watchdog_thread(void *ud)
 		if (wdActive) {          /* Dev section: only here, in the watchdog's own thread, never in the game's */
 			static uint32_t beatAt;
 			if (cfg.dev_beat && now - beatAt >= 2000) {
+				/* free memory: the heap malloc takes from (the system's MEM2 heap gives it all away, so it reads 0) */
+				static MEMHeapHandle heap;
+				if (!heap) { void *p = malloc(16); if (p) { heap = MEMFindContainHeap(p); free(p); } }
 				unsigned cyc = 0, pc = wiiustation_ps1_state(&cyc);
 				beatAt = now;
-				wlog("beat %us frames %u stage: %s; PS1 pc=%08x cycle=%u; MEM2 free %u MB", (unsigned)(now / 1000), wdFrames, wdStage, pc, cyc,
-				     (unsigned)(MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2)) >> 20));
+				wlog("beat %us frames %u stage: %s; PS1 pc=%08x cycle=%u; heap free %u KB", (unsigned)(now / 1000), wdFrames, wdStage, pc, cyc,
+				     heap ? (unsigned)(MEMGetTotalFreeSizeForExpHeap(heap) >> 10) : 0u);
 			}
 			if (cfg.dev_livelog) wlog_checkpoint();
 		}
