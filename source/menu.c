@@ -776,7 +776,7 @@ static int draw_header(const char *title, int showBack)
 }
 
 /* centred text broken into lines of at most maxw pixels (at spaces) */
-static void text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL_Color c)
+static int text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL_Color c)
 {
 	char buf[512], line[512];
 	snprintf(buf, sizeof(buf), "%s", tr(str));
@@ -800,6 +800,7 @@ static void text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL
 		p += best;
 		while (*p == ' ') p++;
 	}
+	return y;
 }
 
 /* a second line of information in the header, between the Back button and
@@ -4746,6 +4747,7 @@ static void lazy_icon(SDL_Texture **ic, uint32_t *tried, const int *ord, int fir
 			const char *p = path(list, k);
 			if (p && !strcmp(p, ilPath)) ic[k] = SDL_CreateTextureFromSurface(R, sf);
 		}
+		if (!sf) ra_icon_needed(ilPath);           /* not downloaded yet: before the others */
 		if (sf) SDL_FreeSurface(sf);
 		SDL_LockMutex(ilMx);
 		ilSurf = NULL;
@@ -5209,19 +5211,16 @@ static int softcore_notice(void)
 	T.down = T.tapped = 0;
 	transition();
 	for (;;) {
-		SDL_Rect ok = { 640 - 130, 430, 260, 70 };
+		SDL_Rect ok = { 640 - 130, 470, 260, 70 };
 		poll_touch();
 		uint32_t b = poll_buttons();
 		draw_background();
 		draw_header(NULL, 0);
 		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
-		rrect(140, 200, 1000, 330, 26, card, 240);
-		text(fontTitle, 640, 262, "Softcore only", WHITE, 1);
-		char l1[200], l2[200];
-		fit_text(fontSmall, tr("WiiUStation supports only softcore achievements: hardcore mode is not available."), 920, l1, sizeof(l1));
-		fit_text(fontSmall, tr("Save states and cheats keep working, and your unlocks count as softcore."), 920, l2, sizeof(l2));
-		text(fontSmall, 640, 325, l1, GREY, 1);
-		text(fontSmall, 640, 362, l2, GREY, 1);
+		rrect(140, 170, 1000, 400, 26, card, 240);
+		text(fontTitle, 640, 230, "Softcore only", WHITE, 1);
+		int y = text_wrap(fontSmall, 640, 295, 900, "WiiUStation supports only softcore achievements: hardcore mode is not available.", GREY);
+		text_wrap(fontSmall, 640, y + 12, 900, "Save states and cheats keep working, and your unlocks count as softcore.", GREY);
 		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
 		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
 		present();

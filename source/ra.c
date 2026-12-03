@@ -138,6 +138,22 @@ static void icon_enqueue(const char *url, const char *path)
 	SDL_UnlockMutex(bmtx);
 }
 
+/* an icon a screen shows now and the card does not have yet: downloaded next */
+void ra_icon_needed(const char *path)
+{
+	if (!path || !path[0] || !bmtx) return;
+	SDL_LockMutex(bmtx);
+	for (int i = 1; i < bqCount; i++) {
+		int at = (bqHead + i) % BQ_MAX;
+		if (strcmp(bq[at].path, path)) continue;
+		bq_t q = bq[at];
+		for (int k = i; k > 0; k--) bq[(bqHead + k) % BQ_MAX] = bq[(bqHead + k - 1) % BQ_MAX];
+		bq[bqHead] = q;
+		break;
+	}
+	SDL_UnlockMutex(bmtx);
+}
+
 static void badge_enqueue(const char *url)
 {
 	char path[192];
