@@ -352,6 +352,7 @@ void ra_game_summary(unsigned *unlocked, unsigned *total, unsigned *ptsUnlocked,
 /* the player's progress in every PlayStation game (home screen): fetched in the background */
 typedef struct { unsigned id, total, unlocked; char title[96]; char icon[192]; } ra_prog_t;
 void ra_progress_fetch(void);
+void ra_icons_shown(void);          /* an achievements screen shows icons now: they are downloaded only then */
 int  ra_progress_state(void);         /* 0 nothing asked, 1 loading, 2 ready, -1 failed */
 const char *ra_progress_error(void);
 int  ra_progress_get(const ra_prog_t **out);

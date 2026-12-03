@@ -4716,6 +4716,7 @@ static int icon_loader(void *ud)
 static void lazy_icon(SDL_Texture **ic, uint32_t *tried, const int *ord, int first, int count, int n,
                       const char *(*path)(const void *list, int k), const void *list)
 {
+	ra_icons_shown();
 	if (!ilThread) {
 		ilMx = SDL_CreateMutex();
 		ilCv = SDL_CreateCond();

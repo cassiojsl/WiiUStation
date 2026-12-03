@@ -146,6 +146,12 @@ static void badge_enqueue(const char *url)
 	icon_enqueue(url, path);
 }
 
+/* the icons are downloaded only while an achievements screen is open (it shows icons): the card stays free
+ * for the menu and the games the rest of the time */
+static volatile uint32_t iconsShownAt;
+void ra_icons_shown(void) { iconsShownAt = SDL_GetTicks() | 1; }
+static int icons_shown(void) { return iconsShownAt && SDL_GetTicks() - iconsShownAt < 1000; }
+
 static size_t file_write(void *d, size_t sz, size_t nm, void *ud) { return fwrite(d, sz, nm, (FILE *)ud); }
 
 static int badge_worker(void *ud)
@@ -165,6 +171,8 @@ static int badge_worker(void *ud)
 		if (file_ready(q.path)) continue;
 		/* nothing is written to the card while the game runs: the icons wait for the menu (or the game's end) */
 		while (emu_running_now() && !quitWorker) SDL_Delay(250);
+		/* and only while an achievements screen is open: the rest wait for the next visit */
+		while (!icons_shown() && !quitWorker) SDL_Delay(250);
 		if (quitWorker) break;
 		if (!c) c = curl_easy_init();
 		if (!c) continue;
