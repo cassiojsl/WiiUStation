@@ -730,7 +730,7 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "WiiUStationを終了してWii Uメニューに戻ります。" },
 { "Left / Right: categories   Up / Down: items", "左 / 右: カテゴリ   上 / 下: 項目" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "メニューの動く背景：図形、波、雪、またはオフ。メニューのみ。" },
-{ "Controllers turn off after", "コントローラーの自動オフ" },
+{ "Controller auto-off", "コントローラー自動オフ" },
 { "Never", "しない" },
 { "5 minutes", "5分" },
 { "10 minutes", "10分" },

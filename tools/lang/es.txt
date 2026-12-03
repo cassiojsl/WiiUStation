@@ -732,7 +732,7 @@
 749|Cierra WiiUStation y vuelve al menú de Wii U.
 750|Izquierda / Derecha: categorías   Arriba / Abajo: elementos
 751|El fondo animado del menú: figuras, ondas, nieve o apagado. Solo en el menú.
-752|Los mandos se apagan tras
+752|Apagado automático de mandos
 753|Nunca
 754|5 minutos
 755|10 minutos

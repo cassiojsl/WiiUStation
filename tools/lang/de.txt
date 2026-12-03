@@ -732,7 +732,7 @@
 749|Schließt WiiUStation und kehrt zum Wii U-Menü zurück.
 750|Links / Rechts: Kategorien   Oben / Unten: Einträge
 751|Der bewegte Hintergrund des Menüs: Formen, Wellen, Schnee oder aus. Nur im Menü.
-752|Controller schalten sich aus nach
+752|Controller-Autoabschaltung
 753|Nie
 754|5 Minuten
 755|10 Minuten

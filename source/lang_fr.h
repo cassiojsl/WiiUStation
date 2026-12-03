@@ -692,7 +692,7 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "Ferme WiiUStation et revient au menu Wii U." },
 { "Left / Right: categories   Up / Down: items", "Gauche / Droite : catégories   Haut / Bas : éléments" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Le fond animé du menu : formes, vagues, neige ou désactivé. Menu seulement." },
-{ "Controllers turn off after", "Les manettes s'éteignent après" },
+{ "Controller auto-off", "Extinction auto des manettes" },
 { "Never", "Jamais" },
 { "1 hour", "1 heure" },
 { "How long a Wii Remote or Pro Controller stays on without any button pressed.", "Durée pendant laquelle une Wii Remote ou une Pro Controller reste allumée sans appui sur un bouton." },

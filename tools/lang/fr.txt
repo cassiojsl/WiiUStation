@@ -732,7 +732,7 @@
 749|Ferme WiiUStation et revient au menu Wii U.
 750|Gauche / Droite : catégories   Haut / Bas : éléments
 751|Le fond animé du menu : formes, vagues, neige ou désactivé. Menu seulement.
-752|Les manettes s'éteignent après
+752|Extinction auto des manettes
 753|Jamais
 754|5 minutes
 755|10 minutes

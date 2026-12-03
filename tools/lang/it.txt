@@ -732,7 +732,7 @@
 749|Chiude WiiUStation e torna al menu Wii U.
 750|Sinistra / Destra: categorie   Su / Giù: elementi
 751|Lo sfondo animato del menu: forme, onde, neve o spento. Solo nel menu.
-752|I controller si spengono dopo
+752|Spegnimento automatico controller
 753|Mai
 754|5 minuti
 755|10 minuti

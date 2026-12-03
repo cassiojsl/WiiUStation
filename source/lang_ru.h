@@ -726,7 +726,7 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "Закрывает WiiUStation и возвращает в меню Wii U." },
 { "Left / Right: categories   Up / Down: items", "Влево / Вправо: категории   Вверх / Вниз: пункты" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Анимированный фон меню: фигуры, волны, снег или выключен. Только в меню." },
-{ "Controllers turn off after", "Контроллеры выключаются через" },
+{ "Controller auto-off", "Автовыключение контроллеров" },
 { "Never", "Никогда" },
 { "5 minutes", "5 минут" },
 { "10 minutes", "10 минут" },

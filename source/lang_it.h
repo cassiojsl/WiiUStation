@@ -702,7 +702,7 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "Chiude WiiUStation e torna al menu Wii U." },
 { "Left / Right: categories   Up / Down: items", "Sinistra / Destra: categorie   Su / Giù: elementi" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Lo sfondo animato del menu: forme, onde, neve o spento. Solo nel menu." },
-{ "Controllers turn off after", "I controller si spengono dopo" },
+{ "Controller auto-off", "Spegnimento automatico controller" },
 { "Never", "Mai" },
 { "5 minutes", "5 minuti" },
 { "10 minutes", "10 minuti" },

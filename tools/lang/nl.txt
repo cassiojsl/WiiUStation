@@ -732,7 +732,7 @@
 749|Sluit WiiUStation en gaat terug naar het Wii U-menu.
 750|Links / Rechts: categorieën   Omhoog / Omlaag: items
 751|De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu.
-752|Controllers gaan uit na
+752|Controller automatisch uit
 753|Nooit
 754|5 minuten
 755|10 minuten

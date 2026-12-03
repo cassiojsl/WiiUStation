@@ -154,7 +154,7 @@
 { "Continue where you left off?", "Continuar de onde parou?" },
 { "Control panel", "Painel de controle" },
 { "Controller", "Controle" },
-{ "Controllers turn off after", "Controles desligam após" },
+{ "Controller auto-off", "Desligar controles sozinho" },
 { "Controls", "Controles" },
 { "Cooking", "Culinária" },
 { "Copy a libretro .cht file to WiiUStation/cheats,", "Copie um arquivo .cht da libretro para WiiUStation/cheats," },
