@@ -732,3 +732,19 @@
 749|Sluit WiiUStation en gaat terug naar het Wii U-menu.
 750|Links / Rechts: categorieën   Omhoog / Omlaag: items
 751|De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu.
+752|Controllers gaan uit na
+753|Nooit
+754|5 minuten
+755|10 minuten
+756|15 minuten
+757|30 minuten
+758|1 uur
+759|Hoe lang een Wii Remote of Pro Controller aan blijft zonder dat er een knop wordt ingedrukt.
+760|Spellenmap op USB 1
+761|Spellenmap op USB 2
+762|De map met je spellen op de tweede USB-schijf. Links: niet meer gebruiken. A: map kiezen.
+763|Er is een tweede USB-schijf gevonden.
+764|De spellen ervan kunnen samen met de andere worden getoond.
+765|Map kiezen
+766|Overslaan: één USB-schijf gebruiken
+767|Niet gebruikt
