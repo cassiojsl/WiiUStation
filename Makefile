@@ -99,8 +99,9 @@ $(BUILD): core
 	@# the version is a -D in the compile line, which make does not notice: when it
 	@# changes, the file that shows it is built again
 	@echo "$(APP_VERSION)" | cmp -s - $@/appver.txt || { echo "$(APP_VERSION)" > $@/appver.txt; touch $(TOPDIR)/source/update.c; }
-	@# -DWIIU_DEV is a -D too: when DEV changes, the files that use it are built again
-	@echo "$(DEV)" | cmp -s - $@/dev.txt || { echo "$(DEV)" > $@/dev.txt; touch $(TOPDIR)/source/main.c $(TOPDIR)/source/log.c $(TOPDIR)/source/menu.c; }
+	@# -DWIIU_DEV is a -D too, and it changes the settings struct every file shares: when DEV changes,
+	@# every file of the app is built again (the core does not use it)
+	@echo "$(DEV)" | cmp -s - $@/dev.txt || { rm -f $@/*.o $@/*.d $(TOPDIR)/$(TARGET).elf; echo "$(DEV)" > $@/dev.txt; }
 	@# the version also goes inside the .wuhb as a plain text file (a tool can read it from the SD card)
 	@printf 'WIIUSTATION-VERSION:%s:END\n' "$(APP_VERSION)" | cmp -s - $(TOPDIR)/content/version.txt || { printf 'WIIUSTATION-VERSION:%s:END\n' "$(APP_VERSION)" > $(TOPDIR)/content/version.txt; rm -f $(TOPDIR)/$(notdir $(TARGET)).wuhb; }
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
