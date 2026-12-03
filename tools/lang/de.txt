@@ -732,3 +732,19 @@
 749|Schließt WiiUStation und kehrt zum Wii U-Menü zurück.
 750|Links / Rechts: Kategorien   Oben / Unten: Einträge
 751|Der bewegte Hintergrund des Menüs: Formen, Wellen, Schnee oder aus. Nur im Menü.
+752|Controller-Autoabschaltung
+753|Nie
+754|5 Minuten
+755|10 Minuten
+756|15 Minuten
+757|30 Minuten
+758|1 Stunde
+759|Wie lange ein Wii Remote oder Pro Controller ohne Tastendruck eingeschaltet bleibt.
+760|Spieleordner auf USB 1
+761|Spieleordner auf USB 2
+762|Der Ordner mit deinen Spielen auf dem zweiten USB-Laufwerk. Links: nicht mehr verwenden. A: Ordner wählen.
+763|Ein zweites USB-Laufwerk wurde gefunden.
+764|Seine Spiele können zusammen mit den anderen angezeigt werden.
+765|Ordner wählen
+766|Überspringen: ein USB-Laufwerk verwenden
+767|Nicht verwendet

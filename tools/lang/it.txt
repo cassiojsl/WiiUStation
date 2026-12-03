@@ -732,3 +732,19 @@
 749|Chiude WiiUStation e torna al menu Wii U.
 750|Sinistra / Destra: categorie   Su / Giù: elementi
 751|Lo sfondo animato del menu: forme, onde, neve o spento. Solo nel menu.
+752|Spegnimento automatico controller
+753|Mai
+754|5 minuti
+755|10 minuti
+756|15 minuti
+757|30 minuti
+758|1 ora
+759|Per quanto tempo un Wii Remote o Pro Controller resta acceso senza premere alcun tasto.
+760|Cartella dei giochi su USB 1
+761|Cartella dei giochi su USB 2
+762|La cartella con i tuoi giochi sulla seconda unità USB. Sinistra: smetti di usarla. A: scegli la cartella.
+763|È stata trovata una seconda unità USB.
+764|I suoi giochi possono essere mostrati insieme agli altri.
+765|Scegli la cartella
+766|Salta: usa una sola unità USB
+767|Non usata
