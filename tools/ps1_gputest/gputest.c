@@ -18,6 +18,7 @@ static void upload(int x, int y, int wdt, int ht, u16 (*pix)(int, int))
 static u16 tex16(int i, int j) { return (u16)(((i * 31 / 63) & 31) | (((j * 31 / 63) & 31) << 5) | (((i ^ j) & 8) ? 31 << 10 : 0)); }
 static u16 tex8(int i, int j) { int a = (i * 2 + j * 3) & 255; return (u16)(a | (((a + 40) & 255) << 8)); }
 static u16 tex4(int i, int j) { return (u16)(((i + j) & 15) | (((i * 3 + j) & 15) << 4) | (((j * 5) & 15) << 8) | (((i ^ j) & 15) << 12)); }
+static u16 clutrow(int i, int j) { int k = i / 16, e = i % 16; (void)j; return e == 0 ? 0 : (u16)(((k * 4) & 31) | (((e * 2) & 31) << 5) | (((31 - k / 2) & 31) << 10)); }
 static u16 clut(int i, int j) { (void)j; return i == 0 ? 0 : (u16)((i * 7 & 31) | ((i * 3 & 31) << 5) | ((31 - (i & 31)) << 10)); }
 
 void main(void)
@@ -33,6 +34,7 @@ void main(void)
 	upload(768, 0, 64, 64, tex4);
 	upload(0, 480, 256, 1, clut);
 	upload(0, 481, 16, 1, clut);
+	upload(0, 482, 1024, 1, clutrow);                /* 64 palettes */
 	int page16 = (640 / 64) | (2 << 7), page8 = (704 / 64) | (1 << 7), page4 = (768 / 64);
 	for (u32 frame = 0;; frame++) {
 		w(0xe1000000 | (1 << 9) | (1 << 10)); w(0xe3000000); w(0xe4000000 | (239 << 10) | 319); w(0xe5000000); w(0xe6000000);
@@ -48,6 +50,8 @@ void main(void)
 		w(0x60ff00ff); w(xy(5, 200)); w(xy(30, 30));
 		w(0x40ffffff); w(xy(0, 239)); w(xy(319, 0));
 		w(0x50ff0000); w(xy(0, 0)); w(0x000000ff); w(xy(319, 239));
+		w(0xe1000000 | (1 << 10) | page4);              /* 64 sprites, each with its own palette */
+		for (int k = 0; k < 64; k++) { w(0x74808080); w(xy(4 + (k & 15) * 9, 60 + (k >> 4) * 9)); w(uv(0, 0, k | (482 << 6))); }
 		upload(250, 176, 64, 32, tex16);                 /* a picture written by the CPU, as videos are */
 		w(0x01000000); w(0x80000000); w(xy(640, 0)); w(xy(200, 4)); w(xy(48, 48));   /* VRAM copy */
 		for (volatile int d = 0; d < 200000; d++) ;

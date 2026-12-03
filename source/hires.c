@@ -41,10 +41,9 @@ static SDL_Renderer *R;
 static SDL_Texture *vramTex, *frameTex2, *upTex, *copyTex;
 static int ready, failed, resync;
 static uint32_t ex[8];                 /* drawing state (host endian) */
-static Uint32 tfmt;                    /* format of the textures filled by the CPU */
 static int pass;                       /* 0: prepare on the CPU, 1: draw */
 static unsigned frameNo;
-static unsigned stDraws, stTexels, stPages, stUploads;
+static unsigned stDraws, stTexels, stPages, stUploads, stMisses;
 
 static inline uint32_t le32(uint32_t v) { return SDL_SwapLE32(v); }
 static inline unsigned le16(uint16_t v) { return SDL_SwapLE16(v); }
@@ -110,7 +109,8 @@ static uint16_t *shadow;               /* 1024x512, little-endian as the core ke
 #define TILES (16 * 32)                /* 64x16 pieces of VRAM */
 static uint32_t ver[TILES], counter;   /* change stamp of each piece */
 static uint8_t watched[TILES];         /* textures are read from it: kept level with the core */
-static uint32_t lut[32768];            /* BGR555 -> packed colour, opaque */
+#define TFMT SDL_PIXELFORMAT_RGBA8888    /* textures filled by the CPU (16-bit ones came out wrong) */
+static uint32_t lut[32768];            /* BGR555 -> RGBA8888, opaque */
 
 static inline int tile(int x, int y) { return ((x >> 6) & 15) | ((y >> 4) & 31) << 4; }
 
@@ -273,7 +273,7 @@ static void atlas_add_vram(void)
 }
 
 /* ---- decoded texture pages ---- */
-#define NPAGES 48
+#define NPAGES 160
 enum { V_ALL, V_OPQ, V_STP };          /* every texel / those without the semi-transparency bit / those with it */
 typedef struct {
 	uint32_t key, win;
@@ -281,10 +281,9 @@ typedef struct {
 	unsigned frameUsed;
 	uint32_t cell[3][256];             /* stamp of each decoded cell, 0: not decoded */
 	SDL_Texture *t[3];
-	uint32_t *buf[3];                  /* the CPU side, sent to t[] after the first pass */
-	int dx0[3], dy0[3], dx1[3], dy1[3];  /* part of buf[] changed this frame (dx1 < 0: none) */
 } Page;
 static Page pages[NPAGES];
+static uint32_t stage[256 * 256];      /* decoded texels on their way to a texture */
 
 static void decode_rect(Page *pg, int var, int u0, int v0, int u1, int v1)
 {
@@ -297,7 +296,7 @@ static void decode_rect(Page *pg, int var, int u0, int v0, int u1, int v1)
 	for (int v = v0; v < v1; v++) {
 		int vv = (v & ~my) | (oy & my);
 		const uint16_t *row = shadow + ((by + vv) & 511) * 1024;
-		uint32_t *o = pg->buf[var] + v * 256 + u0;
+		uint32_t *o = stage + (v - v0) * (u1 - u0);
 		for (int u = u0; u < u1; u++) {
 			int uu = (u & ~mx) | (ox & mx);
 			unsigned t;
@@ -314,13 +313,10 @@ static void decode_rect(Page *pg, int var, int u0, int v0, int u1, int v1)
 			*o++ = show ? lut[t & 0x7fff] : 0;
 		}
 	}
-	if (pg->dx1[var] < 0) { pg->dx0[var] = u0; pg->dy0[var] = v0; pg->dx1[var] = u1; pg->dy1[var] = v1; }
-	else {
-		if (u0 < pg->dx0[var]) pg->dx0[var] = u0;
-		if (v0 < pg->dy0[var]) pg->dy0[var] = v0;
-		if (u1 > pg->dx1[var]) pg->dx1[var] = u1;
-		if (v1 > pg->dy1[var]) pg->dy1[var] = v1;
-	}
+	/* sent now: the first pass draws nothing, so the GPU is not waited for (at most for the previous frame) */
+	SDL_Rect r = { u0, v0, u1 - u0, v1 - v0 };
+	SDL_UpdateTexture(pg->t[var], &r, stage, (u1 - u0) * 4);
+	stPages++;
 	stTexels += (unsigned)((u1 - u0) * (v1 - v0));
 }
 
@@ -365,19 +361,11 @@ static SDL_Texture *texture(int tp, int clut, int var, int u0, int v0, int u1, i
 	Page *pg = NULL;
 	for (int k = 0; k < NPAGES; k++)
 		if (pages[k].live && pages[k].key == key && pages[k].win == win) { pg = &pages[k]; break; }
-	if (!pg && !(pg = new_page(key, win))) return NULL;
+	if (!pg && !(pg = new_page(key, win))) { stMisses++; return NULL; }
 	if (!pg->t[var]) {
-		pg->t[var] = SDL_CreateTexture(R, tfmt, SDL_TEXTUREACCESS_STREAMING, 256, 256);
-		pg->buf[var] = malloc(256 * 256 * 4);
-		if (!pg->t[var] || !pg->buf[var]) {
-			if (pg->t[var]) SDL_DestroyTexture(pg->t[var]);
-			free(pg->buf[var]);
-			pg->t[var] = NULL;
-			pg->buf[var] = NULL;
-			return NULL;
-		}
+		pg->t[var] = SDL_CreateTexture(R, TFMT, SDL_TEXTUREACCESS_STREAMING, 256, 256);
+		if (!pg->t[var]) { stMisses++; return NULL; }
 		SDL_SetTextureScaleMode(pg->t[var], SDL_ScaleModeNearest);
-		pg->dx1[var] = -1;
 		memset(pg->cell[var], 0, sizeof(pg->cell[var]));
 	}
 
@@ -417,7 +405,7 @@ static SDL_Texture *texture(int tp, int clut, int var, int u0, int v0, int u1, i
 	if (dc1 >= 0 && stale && pg->frameUsed == frameNo) {
 		/* changed under a texture already drawn with this frame: those draws keep theirs, this gets a new one */
 		pg->live = 0;
-		if (!new_page(key, win)) return NULL;
+		if (!new_page(key, win)) { stMisses++; return NULL; }
 		return texture(tp, clut, var, u0, v0, u1, v1);
 	}
 	pg->frameUsed = frameNo;
@@ -430,19 +418,9 @@ static SDL_Texture *texture(int tp, int clut, int var, int u0, int v0, int u1, i
 	return pg->t[var];
 }
 
-/* between the passes: what the CPU prepared goes to the GPU, one update per texture */
+/* between the passes: the images written to VRAM go to the GPU, once */
 static void send_textures(void)
 {
-	for (int k = 0; k < NPAGES; k++) {
-		Page *pg = &pages[k];
-		for (int var = 0; var < 3; var++) {
-			if (!pg->t[var] || pg->dx1[var] < 0) continue;
-			SDL_Rect r = { pg->dx0[var], pg->dy0[var], pg->dx1[var] - pg->dx0[var], pg->dy1[var] - pg->dy0[var] };
-			SDL_UpdateTexture(pg->t[var], &r, pg->buf[var] + r.y * 256 + r.x, 256 * 4);
-			pg->dx1[var] = -1;
-			stPages++;
-		}
-	}
 	if (ay + ashelf > 0 && upTex) {
 		SDL_Rect r = { 0, 0, ATLAS_W, ay + ashelf };
 		SDL_UpdateTexture(upTex, &r, atlas, ATLAS_W * 4);
@@ -458,11 +436,10 @@ static int setup(SDL_Renderer *r)
 	/* the renderer's own format: a render target in another one is not converted (wrong colours) */
 	SDL_RendererInfo info;
 	Uint32 fmt = SDL_GetRendererInfo(r, &info) == 0 && info.num_texture_formats > 0 ? info.texture_formats[0] : SDL_PIXELFORMAT_RGBA8888;
-	tfmt = fmt == SDL_PIXELFORMAT_RGBA8888 ? fmt : SDL_PIXELFORMAT_ARGB8888;
 	vramTex = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, 1024 * SCALE, 512 * SCALE);
 	frameTex2 = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, 640 * SCALE, 512 * SCALE);
 	copyTex = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, 1024 * SCALE, 512 * SCALE);
-	upTex = SDL_CreateTexture(r, tfmt, SDL_TEXTUREACCESS_STREAMING, ATLAS_W, ATLAS_H);
+	upTex = SDL_CreateTexture(r, TFMT, SDL_TEXTUREACCESS_STREAMING, ATLAS_W, ATLAS_H);
 	shadow = malloc(1024 * 512 * 2);
 	atlas = malloc(ATLAS_W * ATLAS_H * 4);
 	if (!vramTex || !frameTex2 || !copyTex || !upTex || !shadow || !atlas) {
@@ -488,7 +465,7 @@ static int setup(SDL_Renderer *r)
 	for (unsigned v = 0; v < 32768; v++) {
 		unsigned cr = (v & 31) << 3, cg = (v >> 5 & 31) << 3, cb = (v >> 10 & 31) << 3;
 		cr |= cr >> 5; cg |= cg >> 5; cb |= cb >> 5;
-		lut[v] = tfmt == SDL_PIXELFORMAT_RGBA8888 ? (cr << 24 | cg << 16 | cb << 8 | 0xff) : (0xff000000u | cr << 16 | cg << 8 | cb);
+		lut[v] = cr << 24 | cg << 16 | cb << 8 | 0xff;
 	}
 	ready = 1;
 	wlog("hires: 2x GPU picture on (%dx%d VRAM, format %s)", 1024 * SCALE, 512 * SCALE, SDL_GetPixelFormatName(fmt));
@@ -872,7 +849,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	SDL_SetRenderDrawBlendMode(R, prevBlend);
 	SDL_SetRenderDrawColor(R, pr, pg, pb, pa);
 
-	static unsigned frames, sDraws, sTexels, sPages;
+	static unsigned frames, sDraws, sTexels, sPages, sMisses;
 	static double sPrep, sSend, sDraw, sAll, sMax;
 	double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
 	double ms = (double)(SDL_GetPerformanceCounter() - t0) * f;
@@ -881,19 +858,21 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	sDraw += (double)(t3 - t2) * f;
 	sAll += ms;
 	if (ms > sMax) sMax = ms;
-	sDraws += stDraws; sTexels += stTexels; sPages += stPages;
+	sDraws += stDraws; sTexels += stTexels; sPages += stPages; sMisses += stMisses;
 	if (++frames % 600 == 1) {
 		int nf = frames > 600 ? 600 : (int)frames;
 		int nw = 0;
 		for (int t = 0; t < TILES; t++) nw += watched[t];
+		int live = 0;
+		for (int k = 0; k < NPAGES; k++) live += pages[k].live;
 		wlog("hires: frame %u, per frame: %.2f ms (CPU %.2f, sending %.2f, drawing %.2f; max %.2f), %u textured, "
-		     "%u texels decoded, %.1f textures sent; %d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
-		     frames, sAll / nf, sPrep / nf, sSend / nf, sDraw / nf, sMax, sDraws / nf, sTexels / nf, (double)sPages / nf,
+		     "%u texels decoded in %.1f pieces, %d of %d texture pages in use, %u draws without a page (in 600 frames); %d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
+		     frames, sAll / nf, sPrep / nf, sSend / nf, sDraw / nf, sMax, sDraws / nf, sTexels / nf, (double)sPages / nf, live, NPAGES, sMisses,
 		     ncmds, dropped ? " (dropped some)" : "", nw, sx, sy, pw, ph, px, py, w, h);
 		sPrep = sSend = sDraw = sAll = sMax = 0;
-		sDraws = sTexels = sPages = 0;
+		sDraws = sTexels = sPages = sMisses = 0;
 	}
-	stDraws = stTexels = stPages = stUploads = 0;
+	stDraws = stTexels = stPages = stUploads = stMisses = 0;
 	ncmds = 0;
 	dropped = 0;
 	if (!shown) return 0;
