@@ -159,7 +159,8 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch);
 void video_draw_game(int dim);
 void video_present(void);
 void video_osd(const char *msg);
-void video_toast(const char *title, const char *line, const char *icon);   /* a card with an icon (an achievement), on the picture for a few seconds */
+void video_toast(const char *title, const char *line, const char *icon);
+void video_ach_toast(const char *title, const char *line, const char *icon, int chime, const char *osd);   /* shown with its icon, sound and line once the icon is there (4 s at most) */   /* a card with an icon (an achievement), on the picture for a few seconds */
 void video_set_fps(int fps, int target);  /* shown when Show FPS is on */
 void video_set_game_id(const char *id);
 /* screen point (1280x720) -> game frame, -32767..32767; 0 when outside the picture */

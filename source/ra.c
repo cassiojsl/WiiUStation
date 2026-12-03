@@ -501,9 +501,7 @@ static void event_handler(const rc_client_event_t *ev, rc_client_t *cl)
 			}
 			snprintf(line, sizeof(line), "%s  -  %u %s", tr("Achievement unlocked"), ev->achievement->points, tr("points"));
 			if (sessUnlockedN < 256) sessUnlocked[sessUnlockedN++] = ev->achievement->id;
-			video_toast(ev->achievement->title, line, icon);
-			audio_ach_chime();
-			video_osd(m);
+			video_ach_toast(ev->achievement->title, line, icon, 1, m);   /* once its icon is there */
 			wlog("ra: achievement unlocked: %s (%u points)", ev->achievement->title, ev->achievement->points);
 		}
 		break;
