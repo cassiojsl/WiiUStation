@@ -2,9 +2,9 @@
 
 ![WiiUStation](meta/source/logo_wide.png)
 
-**PlayStation emulator for the Wii U.**
+**PlayStation 1 emulator for the Wii U.**
 
-WiiUStation is a standalone PlayStation emulator designed for the Nintendo Wii U's Aroma environment (`.wuhb`). Built on the [PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed) core via the libretro API, it operates independently without requiring RetroArch. WiiUStation features a fully native interface, supporting custom menus, video display, controller inputs, game cover art, save file management, cheats, RetroAchievements, USB storage, and more.
+WiiUStation is a standalone PlayStation 1 emulator designed for the Nintendo Wii U's Aroma environment (`.wuhb`). Built on the [PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed) core via the libretro API, it operates independently without requiring RetroArch. WiiUStation features a fully native interface, supporting custom menus, video display, controller inputs, game cover art, save file management, cheats, RetroAchievements, USB storage, and more.
 
 ## Install
 
