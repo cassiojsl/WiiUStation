@@ -102,11 +102,11 @@ static size_t mem_write(void *d, size_t sz, size_t nm, void *ud)
 }
 
 /* ---- the achievements' icons: downloaded in the background (core 0, low priority), kept on the card ----
- * Three kinds: the icon of a card shown now (an unlock, the game's start) is fetched at once, even while the game
- * runs: then into memory, written to the card once the game stops; the other icons of the loaded game are fetched
- * whenever no game runs; the icons of other games only while an achievements screen is open. */
+ * Only what is looked at is downloaded, never a whole list in the background: the icon of a card shown now (an
+ * unlock, the game's start) at once, even while the game runs (then into memory, written to the card once the game
+ * stops), and the icons of the rows an achievements screen shows (no game running).  The rest stays in the queue. */
 #define BQ_MAX 1024
-enum { IC_OTHER, IC_GAME, IC_NOW };
+enum { IC_OTHER, IC_GAME, IC_SHOWN, IC_NOW };   /* only IC_SHOWN and IC_NOW are downloaded */
 typedef struct { char url[128]; char path[192]; int kind; } bq_t;
 static bq_t bq[BQ_MAX];
 static int bqHead, bqCount;                 /* a ring: the next one to download, how many wait */
@@ -159,9 +159,11 @@ void ra_icon_needed(const char *path)
 {
 	if (!path || !path[0] || !bmtx) return;
 	SDL_LockMutex(bmtx);
-	for (int i = 1; i < bqCount; i++) {
+	for (int i = 0; i < bqCount; i++) {
 		int at = (bqHead + i) % BQ_MAX;
 		if (strcmp(bq[at].path, path)) continue;
+		if (bq[at].kind < IC_SHOWN) bq[at].kind = IC_SHOWN;
+		SDL_CondSignal(bcnd);
 		bq_t q = bq[at];
 		for (int k = i; k > 0; k--) bq[(bqHead + k) % BQ_MAX] = bq[(bqHead + k - 1) % BQ_MAX];
 		bq[bqHead] = q;
@@ -203,10 +205,8 @@ static int pick_icon(bq_t *out, int running, int shown)
 	int best = -1;
 	for (int i = 0; i < bqCount && best < 0; i++)          /* a card shown now first */
 		if (bq[(bqHead + i) % BQ_MAX].kind == IC_NOW) best = i;
-	for (int i = 0; i < bqCount && best < 0; i++) {
-		int k = bq[(bqHead + i) % BQ_MAX].kind;
-		if (!running && (k == IC_GAME || shown)) best = i;
-	}
+	for (int i = 0; i < bqCount && best < 0 && !running && shown; i++)   /* then the rows on screen */
+		if (bq[(bqHead + i) % BQ_MAX].kind == IC_SHOWN) best = i;
 	if (best < 0) return -1;
 	*out = bq[(bqHead + best) % BQ_MAX];
 	for (int k = best; k > 0; k--) bq[(bqHead + k) % BQ_MAX] = bq[(bqHead + k - 1) % BQ_MAX];
