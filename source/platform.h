@@ -159,7 +159,8 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch);
 void video_draw_game(int dim);
 void video_present(void);
 void video_osd(const char *msg);
-void video_toast(const char *title, const char *line, const char *icon);   /* a card with an icon (an achievement), on the picture for a few seconds */
+void video_toast(const char *title, const char *line, const char *icon);
+void video_ach_toast(const char *title, const char *line, const char *icon, int chime, const char *osd);   /* shown with its icon, sound and line once the icon is there (4 s at most) */   /* a card with an icon (an achievement), on the picture for a few seconds */
 void video_set_fps(int fps, int target);  /* shown when Show FPS is on */
 void video_set_game_id(const char *id);
 /* screen point (1280x720) -> game frame, -32767..32767; 0 when outside the picture */
@@ -352,6 +353,9 @@ void ra_game_summary(unsigned *unlocked, unsigned *total, unsigned *ptsUnlocked,
 /* the player's progress in every PlayStation game (home screen): fetched in the background */
 typedef struct { unsigned id, total, unlocked; char title[96]; char icon[192]; } ra_prog_t;
 void ra_progress_fetch(void);
+void ra_icon_needed(const char *path);   /* shown now but not on the card: downloaded next */
+void *ra_icon_from_memory(const char *path);   /* an icon fetched while the game ran (SDL_Surface *), or NULL */
+void ra_icons_shown(void);          /* an achievements screen shows icons now: they are downloaded only then */
 int  ra_progress_state(void);         /* 0 nothing asked, 1 loading, 2 ready, -1 failed */
 const char *ra_progress_error(void);
 int  ra_progress_get(const ra_prog_t **out);

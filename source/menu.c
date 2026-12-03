@@ -776,7 +776,7 @@ static int draw_header(const char *title, int showBack)
 }
 
 /* centred text broken into lines of at most maxw pixels (at spaces) */
-static void text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL_Color c)
+static int text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL_Color c)
 {
 	char buf[512], line[512];
 	snprintf(buf, sizeof(buf), "%s", tr(str));
@@ -800,6 +800,7 @@ static void text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL
 		p += best;
 		while (*p == ' ') p++;
 	}
+	return y;
 }
 
 /* a second line of information in the header, between the Back button and
@@ -4684,20 +4685,89 @@ static int slot_picker(int save)
 /* ------------------------------------------------------------------------ */
 /* cheats                                                                   */
 /* ------------------------------------------------------------------------ */
-/* Lazy icons: at most one picture is read from the card per frame, and only for the rows on screen; a file
- * that is not there yet (still downloading) is looked for again a second later. */
+/* Lazy icons: one picture at a time is read from the card, by a thread of its own (the card is slow while the
+ * icons are being downloaded and written to it: the menu does not wait for it), and only for the rows on screen;
+ * a file that is not there yet (still downloading) is looked for again a second later. */
+static SDL_Thread *ilThread;
+static SDL_mutex *ilMx;
+static SDL_cond *ilCv;
+static char ilPath[256];
+static int ilState, ilKey;                      /* 0 free, 1 asked, 2 read (ilSurf, NULL if not there) */
+static const void *ilOwner;
+static SDL_Surface *ilSurf;
+
+static int icon_loader(void *ud)
+{
+	(void)ud;
+	char p[256];
+	for (;;) {
+		SDL_LockMutex(ilMx);
+		while (ilState != 1) SDL_CondWait(ilCv, ilMx);
+		snprintf(p, sizeof(p), "%s", ilPath);
+		SDL_UnlockMutex(ilMx);
+		SDL_Surface *sf = IMG_Load(p);
+		SDL_LockMutex(ilMx);
+		ilSurf = sf;
+		ilState = 2;
+		SDL_UnlockMutex(ilMx);
+	}
+	return 0;
+}
+
 static void lazy_icon(SDL_Texture **ic, uint32_t *tried, const int *ord, int first, int count, int n,
                       const char *(*path)(const void *list, int k), const void *list)
 {
+	ra_icons_shown();
+	if (!ilThread) {
+		ilMx = SDL_CreateMutex();
+		ilCv = SDL_CreateCond();
+		if (ilMx && ilCv) ilThread = SDL_CreateThread(icon_loader, "icons", NULL);
+	}
+	if (!ilThread) {                            /* no thread: read here, as before */
+		uint32_t now = SDL_GetTicks();
+		for (int i = first < 0 ? 0 : first; i < first + count && i < n; i++) {
+			int k = ord[i];
+			const char *p = path(list, k);
+			if (ic[k] || !p || !p[0] || (tried[k] && now - tried[k] < 1000)) continue;
+			tried[k] = now ? now : 1;
+			SDL_Surface *sf = IMG_Load(p);
+			if (sf) { ic[k] = SDL_CreateTextureFromSurface(R, sf); SDL_FreeSurface(sf); }
+			return;
+		}
+		return;
+	}
+	SDL_LockMutex(ilMx);
+	int st = ilState;
+	SDL_Surface *sf = st == 2 ? ilSurf : NULL;
+	SDL_UnlockMutex(ilMx);
+	if (st == 1) return;                        /* still reading */
+	if (st == 2) {                              /* a picture read: still the one this list wants? */
+		int k = ilKey;
+		if (sf && ilOwner == (const void *)ic && k < n && !ic[k]) {
+			const char *p = path(list, k);
+			if (p && !strcmp(p, ilPath)) ic[k] = SDL_CreateTextureFromSurface(R, sf);
+		}
+		if (!sf) ra_icon_needed(ilPath);           /* not downloaded yet: before the others */
+		if (sf) SDL_FreeSurface(sf);
+		SDL_LockMutex(ilMx);
+		ilSurf = NULL;
+		ilState = 0;
+		SDL_UnlockMutex(ilMx);
+	}
 	uint32_t now = SDL_GetTicks();
 	for (int i = first < 0 ? 0 : first; i < first + count && i < n; i++) {
 		int k = ord[i];
 		const char *p = path(list, k);
 		if (ic[k] || !p || !p[0] || (tried[k] && now - tried[k] < 1000)) continue;
 		tried[k] = now ? now : 1;
-		SDL_Surface *sf = IMG_Load(p);
-		if (sf) { ic[k] = SDL_CreateTextureFromSurface(R, sf); SDL_FreeSurface(sf); }
-		return;                                 /* one per frame */
+		SDL_LockMutex(ilMx);
+		snprintf(ilPath, sizeof(ilPath), "%s", p);
+		ilKey = k;
+		ilOwner = ic;
+		ilState = 1;
+		SDL_CondSignal(ilCv);
+		SDL_UnlockMutex(ilMx);
+		return;
 	}
 }
 static const char *ach_icon_path(const void *l, int k) { return ((const ra_ach_t *)l)[k].icon; }
@@ -5141,19 +5211,16 @@ static int softcore_notice(void)
 	T.down = T.tapped = 0;
 	transition();
 	for (;;) {
-		SDL_Rect ok = { 640 - 130, 430, 260, 70 };
+		SDL_Rect ok = { 640 - 130, 470, 260, 70 };
 		poll_touch();
 		uint32_t b = poll_buttons();
 		draw_background();
 		draw_header(NULL, 0);
 		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
-		rrect(140, 200, 1000, 330, 26, card, 240);
-		text(fontTitle, 640, 262, "Softcore only", WHITE, 1);
-		char l1[200], l2[200];
-		fit_text(fontSmall, tr("WiiUStation supports only softcore achievements: hardcore mode is not available."), 920, l1, sizeof(l1));
-		fit_text(fontSmall, tr("Save states and cheats keep working, and your unlocks count as softcore."), 920, l2, sizeof(l2));
-		text(fontSmall, 640, 325, l1, GREY, 1);
-		text(fontSmall, 640, 362, l2, GREY, 1);
+		rrect(140, 170, 1000, 400, 26, card, 240);
+		text(fontTitle, 640, 230, "Softcore only", WHITE, 1);
+		int y = text_wrap(fontSmall, 640, 295, 900, "WiiUStation supports only softcore achievements: hardcore mode is not available.", GREY);
+		text_wrap(fontSmall, 640, y + 12, 900, "Save states and cheats keep working, and your unlocks count as softcore.", GREY);
 		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
 		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
 		present();
