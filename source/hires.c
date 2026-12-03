@@ -54,7 +54,7 @@ static uint32_t ex[8];                 /* drawing state (host endian) */
 static uint32_t exNext[8];             /* the core's state where the frame being captured starts */
 static int pass;                       /* 0: prepare on the CPU, 1: draw */
 static unsigned frameNo;
-static unsigned stDraws, stTexels, stPieces, stMisses, stCalls, stEvicted, stSweeps, stMoves;
+static unsigned stDraws, stTexels, stPieces, stMisses, stCalls, stEvicted, stSweeps, stMoves, stDrawnRead;
 
 static inline uint32_t le32(uint32_t v) { return SDL_SwapLE32(v); }
 static inline unsigned le16(uint16_t v) { return SDL_SwapLE16(v); }
@@ -148,12 +148,18 @@ static void copy_tile(int t, const uint16_t *v)
 		memcpy(shadow + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
 }
 
+/* with the first pass on core 0 the core is already drawing the next frame: the passes read a copy of VRAM
+ * taken at the end of the frame, not the core's VRAM */
+static uint16_t *vsnap;
+static int vsnapOn;
+static const uint16_t *vram_src(void) { return vsnapOn ? vsnap : wiiustation_gpu_vram(); }
+
 static unsigned lastRead[TILES];       /* the frame a texture last read from it */
 static void watch(int t)
 {
 	lastRead[t] = frameNo;
 	if (watched[t]) return;
-	const uint16_t *v = wiiustation_gpu_vram();
+	const uint16_t *v = vram_src();
 	if (v) copy_tile(t, v);
 	watched[t] = 1;
 	ver[t] = ++counter;
@@ -162,7 +168,7 @@ static void watch(int t)
 /* after a frame: what the core drew into pieces textures are read from */
 static void shadow_sync(void)
 {
-	const uint16_t *v = wiiustation_gpu_vram();
+	const uint16_t *v = vram_src();
 	if (!v) return;
 	for (int t = 0; t < TILES; t++) {
 		if (!watched[t] || !drawn[t]) continue;
@@ -314,7 +320,7 @@ static void up_add(int w, int h, const uint8_t *px)
 /* the whole VRAM of the core (game start, state loaded) */
 static void up_add_vram(void)
 {
-	const uint16_t *v = wiiustation_gpu_vram();
+	const uint16_t *v = vram_src();
 	SDL_Rect none = { 0, 0, 0, 0 };
 	SDL_Rect r = v ? up_place(1024, 512) : none;
 	if (r.w) {
@@ -634,6 +640,16 @@ static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 	} else {
 		for (int r = r0; r <= r1; r++) watch_range(bx + ((c0 * 16) >> shift), by + r * 16, ((c1 - c0 + 1) * 16) >> shift);
 	}
+	/* for the log: a texture read from VRAM the core drew into earlier this frame (its 2x copy cannot see that yet) */
+	if (pass == 0) {
+		int hit = 0;
+		for (int r = r0; r <= r1 && !hit; r++) {
+			int x0 = bx + ((c0 * 16) >> shift), x1 = bx + (((c1 + 1) * 16) >> shift) - 1;
+			for (int tx = x0 >> 6; tx <= x1 >> 6 && !hit; tx++) hit = drawn[tile(tx * 64 & 1023, by + r * 16)];
+		}
+		if (!hit && depth < 2) hit = drawn[tile(cx, cy)];
+		stDrawnRead += hit;
+	}
 	/* what the cells hang on: the palette, and with a texture window the whole page */
 	uint32_t base = depth < 2 ? newest_range(cx, cy, cw) : 0;
 	if (win) {
@@ -768,6 +784,7 @@ static void release(void)
 		tree[a] = NULL;
 	}
 	free(shadow); shadow = NULL;
+	free(vsnap); vsnap = NULL; vsnapOn = 0;
 	free(upBuf); upBuf = NULL;
 	free(ents); ents = NULL;
 	free(cmds); cmds = NULL; capcmds = 0;
@@ -1183,6 +1200,7 @@ static Job job;
 static SDL_Thread *wThread;
 static SDL_sem *goSem, *doneSem;
 static int threaded = 1, inflight;
+static double snapMs;            /* copying VRAM for the frame before */
 
 static void prepare(void)
 {
@@ -1195,7 +1213,7 @@ static void prepare(void)
 	if (job.full) {
 		ents_reset();
 		memset(watched, 0, sizeof(watched));
-		const uint16_t *v = wiiustation_gpu_vram();
+		const uint16_t *v = vram_src();
 		if (v) memcpy(shadow, v, 1024 * 512 * 2);
 		bump(0, 0, 1024, 512);
 		up_add_vram();
@@ -1304,36 +1322,38 @@ static int draw_prepared(double waitMs)
 	shownW = w;
 	shownH = h;
 
-	static unsigned frames, sDraws, sTexels, sPieces, sMisses, sCalls, sEvicted, sSweeps, sMoves;
-	static double sPrep, sWait, sSend, sDraw, sMain, sMax;
+	static unsigned frames, sDraws, sTexels, sPieces, sMisses, sCalls, sEvicted, sSweeps, sMoves, sDrawnRead;
+	static double sPrep, sWait, sSend, sDraw, sMain, sMax, sSnap;
 	double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
 	double ms = waitMs + (double)(SDL_GetPerformanceCounter() - t1) * f;   /* what the main thread spent */
 	sPrep += job.prepMs;
+	sSnap += snapMs;
+	ms += snapMs;
 	sWait += waitMs;
 	sSend += (double)(t2 - t1) * f;
 	sDraw += (double)(t3 - t2) * f;
 	sMain += ms;
 	if (ms > sMax) sMax = ms;
-	sDraws += stDraws; sTexels += stTexels; sPieces += stPieces; sMisses += stMisses; sCalls += stCalls; sEvicted += stEvicted; sSweeps += stSweeps; sMoves += stMoves;
+	sDraws += stDraws; sTexels += stTexels; sPieces += stPieces; sMisses += stMisses; sCalls += stCalls; sEvicted += stEvicted; sSweeps += stSweeps; sMoves += stMoves; sDrawnRead += stDrawnRead;
 	if (++frames % 600 == 1) {
 		int nf = frames > 600 ? 600 : (int)frames;
 		int nw = 0, live = 0, na = 0;
 		for (int t = 0; t < TILES; t++) nw += watched[t];
 		for (int k = 0; k < NENT; k++) live += ents[k].live;
 		for (int a = 0; a < NATLAS; a++) na += atlas[a] != NULL;
-		wlog("hires: frame %u, per frame: main thread %.2f ms (waiting %.2f, sending %.2f, drawing %.2f; max %.2f), "
+		wlog("hires: frame %u, per frame: main thread %.2f ms (waiting %.2f, copying VRAM %.2f, sending %.2f, drawing %.2f; max %.2f), "
 		     "first pass %.2f ms on %s, %u textured, %u GPU calls, "
 		     "%u texels decoded in %.1f pieces; %d textures in %d atlases, %u put out and %u draws without one, %u times full, "
-		     "%u changed while in use (in 600 frames); "
+		     "%u changed while in use, %u read from VRAM drawn that frame (in 600 frames); "
 		     "%d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
-		     frames, sMain / nf, sWait / nf, sSend / nf, sDraw / nf, sMax, sPrep / nf, threaded ? "core 0" : "the main thread",
+		     frames, sMain / nf, sWait / nf, sSnap / nf, sSend / nf, sDraw / nf, sMax, sPrep / nf, threaded ? "core 0" : "the main thread",
 		     sDraws / nf, sCalls / nf, sTexels / nf,
-		     (double)sPieces / nf, live, na, sEvicted, sMisses, sSweeps, sMoves,
+		     (double)sPieces / nf, live, na, sEvicted, sMisses, sSweeps, sMoves, sDrawnRead,
 		     job.n, job.dropped ? " (dropped some)" : "", nw, sx, sy, pw, ph, px, py, w, h);
-		sPrep = sWait = sSend = sDraw = sMain = sMax = 0;
-		sDraws = sTexels = sPieces = sMisses = sCalls = sEvicted = sSweeps = sMoves = 0;
+		sPrep = sWait = sSend = sDraw = sMain = sMax = sSnap = 0;
+		sDraws = sTexels = sPieces = sMisses = sCalls = sEvicted = sSweeps = sMoves = sDrawnRead = 0;
 	}
-	stDraws = stTexels = stPieces = stMisses = stCalls = stEvicted = stSweeps = stMoves = 0;
+	stDraws = stTexels = stPieces = stMisses = stCalls = stEvicted = stSweeps = stMoves = stDrawnRead = 0;
 	return shown;
 }
 
@@ -1367,8 +1387,25 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	job.rgb24 = wiiustation_gpu_rgb24();
 	job.w = w;
 	job.h = h;
-	if (threaded) { inflight = 1; SDL_SemPost(goSem); }
-	else { prepare(); prepared = 1; shown = draw_prepared(0); }
+	if (threaded && !vsnap && !(vsnap = malloc(1024 * 512 * 2))) {
+		threaded = 0;
+		wlog("hires: no memory for the VRAM copy, the first pass is done on the main thread");
+	}
+	if (threaded) {
+		const uint16_t *v = wiiustation_gpu_vram();
+		Uint64 ts = SDL_GetPerformanceCounter();
+		vsnapOn = v != NULL;
+		if (v) memcpy(vsnap, v, 1024 * 512 * 2);
+		snapMs = (double)(SDL_GetPerformanceCounter() - ts) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+		inflight = 1;
+		SDL_SemPost(goSem);
+	} else {
+		vsnapOn = 0;
+		snapMs = 0;
+		prepare();
+		prepared = 1;
+		shown = draw_prepared(0);
+	}
 
 	if (shown <= 0) return 0;
 	*tex = frameTex2;
