@@ -105,6 +105,10 @@ void wiiu_input_init(void)
 	KPADInit();
 	WPADEnableURCC(1);       /* Pro Controller */
 	WPADEnableWiiRemote(1);  /* Wii Remote + Classic Controller */
+	/* the controllers stay connected while the app runs: the system turns them off after
+	 * 5 minutes without input (cutscenes, long waits) and a Classic Controller cannot wake
+	 * its Wii Remote again. 0 = no timeout. The system default comes back at shutdown. */
+	WPADSetAutoSleepTime(0);
 	memset(pads, 0, sizeof(pads));
 }
 
@@ -151,6 +155,7 @@ void wiiu_input_shutdown(void)
 {
 	wiiu_input_sensor_bar(0);
 	for (int i = 0; i < WIIU_MAX_PADS; i++) wiiu_input_rumble(i, 0);
+	WPADSetAutoSleepTime(5);   /* the system default again */
 	KPADShutdown();
 }
 
