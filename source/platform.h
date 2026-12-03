@@ -396,6 +396,9 @@ void video_forget_texture(void *t);      /* hires_frame()'s texture is destroyed
 void hires_release(void);             /* the game is closed: memory given back */
 void hires_resync(void);              /* VRAM replaced (state loaded, reset): copy it again */
 int hires_active(void);
+#ifdef WIIU_DEV
+void hires_dump_request(void);      /* Dev build: write the core's VRAM and the 2x VRAM of one frame to the card */
+#endif
 int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int *th);
 const char *emu_load_error(void);      /* why the last game did not load */
 void update_install_on_exit(void);   /* swap the file and restart when the app closes */

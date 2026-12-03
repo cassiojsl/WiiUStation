@@ -23,6 +23,7 @@
  * textures are read from and that the frame drew into are compared with the core's VRAM after each frame.
  */
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <SDL2/SDL.h>
@@ -1389,6 +1390,88 @@ static int draw_prepared(double waitMs)
 	return shown;
 }
 
+#ifdef WIIU_DEV
+/* ---- Dev build: a VRAM comparison.  hires_dump_request() (the screenshot hotkey) asks for it; two frames later
+ * the core's VRAM (how the game really drew) and the 2x VRAM texture (how we drew it) of the SAME frame are
+ * written to the card, to be compared on a computer.
+ *   <app>/dumps/<n>-ps1.bmp       the core's VRAM, 1024x512 (mask bit shown as a lighter red channel LSB: see .vram)
+ *   <app>/dumps/<n>-ps1.vram      the core's VRAM as the core keeps it: 1024x512 little-endian 16-bit words
+ *   <app>/dumps/<n>-2x.bmp        the 2x VRAM texture, 2048x1024, colour
+ *   <app>/dumps/<n>-2x-alpha.bmp  the same texture's alpha channel (grey)
+ *   <app>/dumps/<n>-info.txt      drawing state, display area, size of the frame, this frame's commands */
+static int dumpStage;                  /* 0 none, 1: the core's VRAM is copied, the 2x one is read at the next frame */
+static int dumpNo;
+static uint16_t *dumpVram;             /* the core's VRAM at the end of the frame the dump asks for */
+static uint32_t dumpEx[8];
+static int dumpSx, dumpSy, dumpHres, dumpVres, dumpPx, dumpPy, dumpPw, dumpPh, dumpRgb24;
+static int dumpWords;
+
+void hires_dump_request(void) { if (hires_active() && !dumpStage) dumpStage = 1; }
+
+static void dump_save(SDL_Surface *s, const char *name)
+{
+	char path[160];
+	snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-%s", dumpNo, name);
+	if (SDL_SaveBMP(s, path) != 0) wlog("hires dump: %s: %s", path, SDL_GetError());
+}
+
+static void dump_write(void)
+{
+	wiiu_mkdirs(WIIU_APP_DIR "/dumps");
+	char path[160];
+	/* the core's VRAM */
+	snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-ps1.vram", dumpNo);
+	FILE *f = fopen(path, "wb");
+	if (f) { fwrite(dumpVram, 1, 1024 * 512 * 2, f); fclose(f); }
+	uint32_t *px = malloc(1024 * 512 * 4);
+	if (px) {
+		for (int i = 0; i < 1024 * 512; i++) {
+			unsigned v = le16(dumpVram[i]);
+			unsigned r = (v & 31) << 3, g = ((v >> 5) & 31) << 3, b = ((v >> 10) & 31) << 3;
+			r |= r >> 5; g |= g >> 5; b |= b >> 5;
+			px[i] = 0xFF000000u | r << 16 | g << 8 | b;
+		}
+		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(px, 1024, 512, 32, 1024 * 4, SDL_PIXELFORMAT_ARGB8888);
+		if (s) { dump_save(s, "ps1.bmp"); SDL_FreeSurface(s); }
+		free(px);
+	}
+	/* the 2x texture */
+	int W = 1024 * SCALE, H = 512 * SCALE;
+	uint32_t *t = malloc((size_t)W * H * 4);
+	uint8_t *a = malloc((size_t)W * H * 3);
+	if (t && a) {
+		SDL_Texture *prev = SDL_GetRenderTarget(R);
+		SDL_SetRenderTarget(R, vramTex);
+		int rc2 = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ARGB8888, t, W * 4);
+		SDL_SetRenderTarget(R, prev);
+		if (rc2 == 0) {
+			SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(t, W, H, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
+			if (s) { dump_save(s, "2x.bmp"); SDL_FreeSurface(s); }
+			for (int i = 0; i < W * H; i++) a[i * 3] = a[i * 3 + 1] = a[i * 3 + 2] = (uint8_t)(t[i] >> 24);
+			s = SDL_CreateRGBSurfaceWithFormatFrom(a, W, H, 24, W * 3, SDL_PIXELFORMAT_BGR24);
+			if (s) { dump_save(s, "2x-alpha.bmp"); SDL_FreeSurface(s); }
+		} else wlog("hires dump: reading the 2x texture: %s", SDL_GetError());
+	}
+	free(t);
+	free(a);
+	/* the state */
+	snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-info.txt", dumpNo);
+	f = fopen(path, "w");
+	if (f) {
+		fprintf(f, "ex_regs:");
+		for (int i = 0; i < 8; i++) fprintf(f, " %08x", (unsigned)dumpEx[i]);
+		fprintf(f, "\nsource (display start in VRAM): %d,%d\nhres x vres: %d x %d\n"
+		           "shown area in the frame: %d,%d %dx%d\n24-bit picture: %d\ncommand words in the frame: %d\n"
+		           "scale: %d\nshown frame (hires_frame w x h): %u x %u\nframe number: %u\n",
+		        dumpSx, dumpSy, dumpHres, dumpVres, dumpPx, dumpPy, dumpPw, dumpPh, dumpRgb24, dumpWords, SCALE,
+		        shownW, shownH, frameNo);
+		fclose(f);
+	}
+	wlog("hires dump %03d written to " WIIU_APP_DIR "/dumps", dumpNo);
+	dumpNo++;
+}
+#endif
+
 /* Called at the end of each frame of the emulation.  The frame before this one is drawn (its first pass was done
  * meanwhile on core 0), and this one is handed to core 0.  Gives the picture (the display area at 2x); 0: use the
  * normal frame. */
@@ -1401,6 +1484,12 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	wait_worker();
 	double waitMs = (double)(SDL_GetPerformanceCounter() - tw0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
 	int shown = prepared ? draw_prepared(waitMs) : -1;
+#ifdef WIIU_DEV
+	if (dumpStage == 2) {       /* the 2x texture now holds the frame the core's VRAM copy was taken at */
+		dump_write();
+		dumpStage = 0;
+	}
+#endif
 
 	if (w > 640 || h > 512) { ncmds = 0; dropped = 0; return 0; }
 	/* this frame: its commands and the core's state now */
@@ -1417,6 +1506,19 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	memcpy(exNext, job.real, sizeof(exNext));                /* back in step with the core (skipped frames, etc.) */
 	wiiustation_gpu_screen(&job.px, &job.py, &job.pw, &job.ph);
 	job.rgb24 = wiiustation_gpu_rgb24();
+#ifdef WIIU_DEV
+	if (dumpStage == 1) {       /* the core's VRAM at the end of this frame: the 2x texture has it after the next draw */
+		const uint16_t *v = wiiustation_gpu_vram();
+		if (v && (dumpVram || (dumpVram = malloc(1024 * 512 * 2)))) {
+			memcpy(dumpVram, v, 1024 * 512 * 2);
+			memcpy(dumpEx, job.real, sizeof(dumpEx));
+			dumpSx = job.sx; dumpSy = job.sy; dumpHres = job.hres; dumpVres = job.vres;
+			dumpPx = job.px; dumpPy = job.py; dumpPw = job.pw; dumpPh = job.ph;
+			dumpRgb24 = job.rgb24; dumpWords = job.n;
+			dumpStage = 2;
+		} else dumpStage = 0;
+	}
+#endif
 	job.w = w;
 	job.h = h;
 	if (threaded && !vsnap && !(vsnap = malloc(1024 * 512 * 2))) {
