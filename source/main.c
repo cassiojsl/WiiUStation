@@ -1513,6 +1513,7 @@ void emu_unload_game(void)
 	emu_save_memcards();
 	if (cfg.resume) emu_state_save(-1);     /* "continue where you left off" */
 	ra_game_end();
+	hires_release();
 	retro_unload_game();
 	audio_shutdown();
 	loaded = 0;

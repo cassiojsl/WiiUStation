@@ -94,16 +94,18 @@ void hires_enable(int on)
 	if (on && !failed) {
 		wiiustation_gpu_cmd_hook = hook;
 		wiiustation_gpu_upload_hook = upload_hook;
-		resync = 1;
+		if (!ready) resync = 1;                          /* back from the menu: the VRAM is as it was left */
 		int a, b, c, d;
 		wiiustation_gpu_state(ex, &a, &b, &c, &d);
 	} else {
 		wiiustation_gpu_cmd_hook = NULL;
-		wiiustation_gpu_upload_hook = NULL;
-		release();                                       /* the menu gets the memory back */
+		wiiustation_gpu_upload_hook = NULL;              /* the menu: the last 2x picture stays shown behind it */
 	}
 	ncmds = 0;
 }
+
+/* the game is closed: the memory goes back */
+void hires_release(void) { wiiustation_gpu_cmd_hook = NULL; wiiustation_gpu_upload_hook = NULL; release(); ncmds = 0; }
 
 void hires_resync(void) { resync = 1; ncmds = 0; }
 
