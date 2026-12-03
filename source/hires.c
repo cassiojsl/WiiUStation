@@ -139,8 +139,10 @@ static void copy_tile(int t, const uint16_t *v)
 		memcpy(shadow + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
 }
 
+static unsigned lastRead[TILES];       /* the frame a texture last read from it */
 static void watch(int t)
 {
+	lastRead[t] = frameNo;
 	if (watched[t]) return;
 	const uint16_t *v = wiiustation_gpu_vram();
 	if (v) copy_tile(t, v);
@@ -155,6 +157,9 @@ static void shadow_sync(void)
 	if (!v) return;
 	for (int t = 0; t < TILES; t++) {
 		if (!watched[t] || !drawn[t]) continue;
+		/* no texture read from it for a second (a picture used once as a texture, then drawn into every frame):
+		 * no longer kept level; copied again from the core's VRAM when a texture reads from it */
+		if (frameNo - lastRead[t] > 60) { watched[t] = 0; continue; }
 		int x = (t & 15) * 64, y = (t >> 4) * 16, diff = 0;
 		for (int j = 0; j < 16 && !diff; j++)
 			diff = memcmp(shadow + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
