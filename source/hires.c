@@ -141,25 +141,28 @@ static void bump(int x, int y, int w, int h)
 			ver[(tx & 15) | (ty & 31) << 4] = counter;
 }
 
-static void copy_tile(int t, const uint16_t *v)
+static void copy_tile_to(uint16_t *d, int t, const uint16_t *v)
 {
 	int x = (t & 15) * 64, y = (t >> 4) * 16;
 	for (int j = 0; j < 16; j++)
-		memcpy(shadow + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
+		memcpy(d + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
 }
+static void copy_tile(int t, const uint16_t *v) { copy_tile_to(shadow, t, v); }
 
-/* with the first pass on core 0 the core is already drawing the next frame: the passes read a copy of VRAM
- * taken at the end of the frame, not the core's VRAM */
+/* with the first pass on core 0 the core is already drawing the next frame: the pieces the first pass compares
+ * with the core (textures are read from them and the frame before drew into them) are copied at the end of the
+ * frame and read from the copy.  Reading the core's VRAM from another core is slow (1 MB: 9 ms), so only those */
 static uint16_t *vsnap;
-static int vsnapOn;
-static const uint16_t *vram_src(void) { return vsnapOn ? vsnap : wiiustation_gpu_vram(); }
+static uint8_t snapHave[TILES];
+static const uint16_t *tile_src(int t) { return snapHave[t] ? vsnap : wiiustation_gpu_vram(); }
+static uint8_t drawnEver[TILES];       /* the GPU drew into it (since the last image written over all of it) */
 
 static unsigned lastRead[TILES];       /* the frame a texture last read from it */
 static void watch(int t)
 {
 	lastRead[t] = frameNo;
 	if (watched[t]) return;
-	const uint16_t *v = vram_src();
+	const uint16_t *v = tile_src(t);
 	if (v) copy_tile(t, v);
 	watched[t] = 1;
 	ver[t] = ++counter;
@@ -168,10 +171,10 @@ static void watch(int t)
 /* after a frame: what the core drew into pieces textures are read from */
 static void shadow_sync(void)
 {
-	const uint16_t *v = vram_src();
-	if (!v) return;
 	for (int t = 0; t < TILES; t++) {
 		if (!watched[t] || !drawn[t]) continue;
+		const uint16_t *v = tile_src(t);
+		if (!v) return;
 		/* no texture read from it for a second (a picture used once as a texture, then drawn into every frame):
 		 * no longer kept level; copied again from the core's VRAM when a texture reads from it */
 		if (frameNo - lastRead[t] > 60) { watched[t] = 0; continue; }
@@ -184,17 +187,43 @@ static void shadow_sync(void)
 	}
 }
 
-/* first pass: a draw can change VRAM anywhere in the drawing area */
-static int areaMarked;
-static void mark_area(void)
+/* first pass: the pieces of VRAM a draw covers (its box, inside the drawing area) */
+static void mark_box(int x0, int y0, int x1, int y1)
 {
-	if (areaMarked) return;
-	areaMarked = 1;
-	int x1 = ex[3] & 0x3ff, y1 = (ex[3] >> 10) & 0x1ff;
-	int x2 = ex[4] & 0x3ff, y2 = (ex[4] >> 10) & 0x1ff;
-	if (x2 < x1 || y2 < y1) return;
-	for (int ty = y1 >> 4; ty <= y2 >> 4; ty++)
-		for (int tx = x1 >> 6; tx <= x2 >> 6; tx++) drawn[(tx & 15) | (ty & 31) << 4] = 1;
+	int ax = ex[3] & 0x3ff, ay = (ex[3] >> 10) & 0x1ff;
+	int bx = ex[4] & 0x3ff, by = (ex[4] >> 10) & 0x1ff;
+	if (x0 < ax) x0 = ax;
+	if (y0 < ay) y0 = ay;
+	if (x1 > bx) x1 = bx;
+	if (y1 > by) y1 = by;
+	if (x1 < x0 || y1 < y0) return;
+	for (int ty = y0 >> 4; ty <= y1 >> 4; ty++)
+		for (int tx = x0 >> 6; tx <= x1 >> 6; tx++) {
+			int t = (tx & 15) | (ty & 31) << 4;
+			drawn[t] = 1;
+			drawnEver[t] = 1;
+		}
+}
+
+static void mark_verts(const SDL_Vertex *v, int nv)
+{
+	float x0 = v[0].position.x, y0 = v[0].position.y, x1 = x0, y1 = y0;
+	for (int i = 1; i < nv; i++) {
+		if (v[i].position.x < x0) x0 = v[i].position.x;
+		if (v[i].position.x > x1) x1 = v[i].position.x;
+		if (v[i].position.y < y0) y0 = v[i].position.y;
+		if (v[i].position.y > y1) y1 = v[i].position.y;
+	}
+	int ix1 = (int)((x1 - 1) / SCALE), iy1 = (int)((y1 - 1) / SCALE);   /* the right and bottom edges are not drawn */
+	int ix0 = (int)(x0 / SCALE), iy0 = (int)(y0 / SCALE);
+	mark_box(ix0, iy0, ix1 < ix0 ? ix0 : ix1, iy1 < iy0 ? iy0 : iy1);
+}
+
+/* an image written over whole pieces: what the GPU drew there is gone */
+static void undraw(int x, int y, int w, int h)
+{
+	for (int ty = (y + 15) >> 4; ty < (y + h) >> 4; ty++)
+		for (int tx = (x + 63) >> 6; tx < (x + w) >> 6; tx++) drawnEver[(tx & 15) | (ty & 31) << 4] = 0;
 }
 
 /* writes to the copy mark only the pieces whose content really changed (many games write the same images and
@@ -227,6 +256,7 @@ static void shadow_upload(int x, int y, int w, int h, const uint8_t *px)
 			put_px(x + i, y + j, SDL_SwapLE16((uint16_t)(p[0] | p[1] << 8)));
 		}
 	bump_changed();
+	undraw(x, y, w, h);
 }
 
 static void shadow_fill(int x, int y, int w, int h, uint32_t c)
@@ -236,6 +266,7 @@ static void shadow_fill(int x, int y, int w, int h, uint32_t c)
 	for (int j = 0; j < h; j++)
 		for (int i = 0; i < w; i++) put_px(x + i, y + j, v);
 	bump_changed();
+	undraw(x, y, w, h);
 }
 
 static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
@@ -251,6 +282,14 @@ static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
 		for (int i = 0; i < w; i++) put_px(dx + i, dy + j, line_[i]);
 	}
 	bump_changed();
+	/* what the GPU drew goes with it */
+	int src = 0;
+	for (int ty = sy >> 4; ty <= (sy + h - 1) >> 4 && !src; ty++)
+		for (int tx = sx >> 6; tx <= (sx + w - 1) >> 6 && !src; tx++) src = drawnEver[(tx & 15) | (ty & 31) << 4];
+	if (!src) undraw(dx, dy, w, h);
+	else
+		for (int ty = dy >> 4; ty <= (dy + h - 1) >> 4; ty++)
+			for (int tx = dx >> 6; tx <= (dx + w - 1) >> 6; tx++) drawnEver[(tx & 15) | (ty & 31) << 4] = 1;
 }
 
 /* ---- what the first pass hands to the second ---- */
@@ -320,7 +359,7 @@ static void up_add(int w, int h, const uint8_t *px)
 /* the whole VRAM of the core (game start, state loaded) */
 static void up_add_vram(void)
 {
-	const uint16_t *v = vram_src();
+	const uint16_t *v = wiiustation_gpu_vram();
 	SDL_Rect none = { 0, 0, 0, 0 };
 	SDL_Rect r = v ? up_place(1024, 512) : none;
 	if (r.w) {
@@ -640,16 +679,6 @@ static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 	} else {
 		for (int r = r0; r <= r1; r++) watch_range(bx + ((c0 * 16) >> shift), by + r * 16, ((c1 - c0 + 1) * 16) >> shift);
 	}
-	/* for the log: a texture read from VRAM the core drew into earlier this frame (its 2x copy cannot see that yet) */
-	if (pass == 0) {
-		int hit = 0;
-		for (int r = r0; r <= r1 && !hit; r++) {
-			int x0 = bx + ((c0 * 16) >> shift), x1 = bx + (((c1 + 1) * 16) >> shift) - 1;
-			for (int tx = x0 >> 6; tx <= x1 >> 6 && !hit; tx++) hit = drawn[tile(tx * 64 & 1023, by + r * 16)];
-		}
-		if (!hit && depth < 2) hit = drawn[tile(cx, cy)];
-		stDrawnRead += hit;
-	}
 	/* what the cells hang on: the palette, and with a texture window the whole page */
 	uint32_t base = depth < 2 ? newest_range(cx, cy, cw) : 0;
 	if (win) {
@@ -784,7 +813,8 @@ static void release(void)
 		tree[a] = NULL;
 	}
 	free(shadow); shadow = NULL;
-	free(vsnap); vsnap = NULL; vsnapOn = 0;
+	free(vsnap); vsnap = NULL;
+	memset(snapHave, 0, sizeof(snapHave));
 	free(upBuf); upBuf = NULL;
 	free(ents); ents = NULL;
 	free(cmds); cmds = NULL; capcmds = 0;
@@ -889,7 +919,6 @@ static Uint8 semi_alpha(int semi)
 
 static void set_clip(void)
 {
-	areaMarked = 0;
 	if (pass == 0) return;
 	flush();
 	int x1 = ex[3] & 0x3ff, y1 = (ex[3] >> 10) & 0x1ff;
@@ -907,7 +936,6 @@ static SDL_Color col(uint32_t c, Uint8 a) { SDL_Color k = { (Uint8)c, (Uint8)(c 
 
 static void poly(const uint32_t *w, int cmd)
 {
-	if (pass == 0) { mark_area(); return; }
 	int quad = cmd & 8, gour = cmd & 0x10, semi = cmd & 2, nv = quad ? 4 : 3;
 	int step = gour ? 2 : 1;
 	Uint8 a = semi_alpha(semi);
@@ -920,13 +948,18 @@ static void poly(const uint32_t *w, int cmd)
 		v[i].color = col(c, a);
 		v[i].tex_coord.x = v[i].tex_coord.y = 0;
 	}
+	if (pass == 0) { mark_verts(v, nv); return; }
 	add(NULL, semi_blend(semi), v, nv);
 }
 
 static void line(uint32_t c0, uint32_t p0, uint32_t c1, uint32_t p1, int semi)
 {
-	if (pass == 0) { mark_area(); return; }
 	float x0 = vx(p0), y0 = vy(p0), x1 = vx(p1), y1 = vy(p1);
+	if (pass == 0) {
+		int a0 = (int)(x0 / SCALE), b0 = (int)(y0 / SCALE), a1 = (int)(x1 / SCALE), b1 = (int)(y1 / SCALE);
+		mark_box(a0 < a1 ? a0 : a1, b0 < b1 ? b0 : b1, a0 < a1 ? a1 : a0, b0 < b1 ? b1 : b0);
+		return;
+	}
 	/* one PS1 pixel wide: a quad around the line, with the ends covered */
 	float dx = x1 - x0, dy = y1 - y0;
 	float len = SDL_sqrtf(dx * dx + dy * dy);
@@ -947,7 +980,7 @@ static void line(uint32_t c0, uint32_t p0, uint32_t c1, uint32_t p1, int semi)
 static void rect(int x, int y, int w, int h, uint32_t c, int semi)
 {
 	if (w <= 0 || h <= 0) return;
-	if (pass == 0) { mark_area(); return; }
+	if (pass == 0) { mark_box(x + offx(), y + offy(), x + offx() + w - 1, y + offy() + h - 1); return; }
 	Uint8 a = semi_alpha(semi);
 	SDL_Color k = col(c, a);
 	float x0 = (float)(x + offx()) * SCALE, y0 = (float)(y + offy()) * SCALE;
@@ -959,11 +992,50 @@ static void rect(int x, int y, int w, int h, uint32_t c, int semi)
 static SDL_Color over[4];
 static int anyOver;
 
+/* a 15-bit texture read from the 2x VRAM: the texels used are copied out first (a render target is not read
+ * while it is drawn to).  Texel 0 is not left out here (the 2x VRAM has no transparency) */
+static void draw_from_vram(const SDL_Vertex *v, int nv, int bx, int by, int semi)
+{
+	float fu0 = 256, fv0 = 256, fu1 = 0, fv1 = 0;
+	for (int i = 0; i < nv; i++) {
+		if (v[i].tex_coord.x < fu0) fu0 = v[i].tex_coord.x;
+		if (v[i].tex_coord.x > fu1) fu1 = v[i].tex_coord.x;
+		if (v[i].tex_coord.y < fv0) fv0 = v[i].tex_coord.y;
+		if (v[i].tex_coord.y > fv1) fv1 = v[i].tex_coord.y;
+	}
+	int u0 = (int)fu0, v0 = (int)fv0, u1 = (int)fu1 + 1, v1 = (int)fv1 + 1;
+	if (bx + u1 > 1024) u1 = 1024 - bx;
+	if (by + v1 > 512) v1 = 512 - by;
+	if (u1 <= u0 || v1 <= v0) return;
+	flush();
+	SDL_Rect a = { (bx + u0) * SCALE, (by + v0) * SCALE, (u1 - u0) * SCALE, (v1 - v0) * SCALE };
+	SDL_Rect t = { 0, 0, a.w, a.h };
+	SDL_RenderSetClipRect(R, NULL);
+	SDL_SetRenderTarget(R, copyTex);
+	SDL_RenderCopy(R, vramTex, &a, &t);
+	SDL_SetRenderTarget(R, vramTex);
+	set_clip();
+	SDL_Vertex w[4];
+	Uint8 al = semi_alpha(semi);
+	for (int i = 0; i < nv; i++) {
+		w[i] = v[i];
+		w[i].tex_coord.x = (v[i].tex_coord.x - u0) / 1024.0f;
+		w[i].tex_coord.y = (v[i].tex_coord.y - v0) / 512.0f;
+		w[i].color.a = al;
+	}
+	add(copyTex, semi ? semi_blend(1) : B_BLEND, w, nv);
+	if (anyOver) {
+		for (int i = 0; i < nv; i++) { w[i].color = over[i]; w[i].color.a = al; }
+		add(copyTex, B_ADD, w, nv);
+	}
+	flush();                                                 /* copyTex is used again by the next one */
+}
+
 /* textured triangles/quads (nv 3 or 4) and rectangles, tex_coord in page texels: two draws when semi-transparent */
 static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 {
 	if (pass == 0) {
-		mark_area();
+		mark_verts(v, nv);
 		float fu0 = 256, fv0 = 256, fu1 = 0, fv1 = 0;
 		for (int i = 0; i < nv; i++) {
 			if (v[i].tex_coord.x < fu0) fu0 = v[i].tex_coord.x;
@@ -974,6 +1046,23 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 		int u0 = (int)fu0, v0 = (int)fv0, u1 = (int)fu1, v1 = (int)fv1;
 		if (u1 > 255) u1 = 255;
 		if (v1 > 255) v1 = 255;
+		/* a 15-bit texture from VRAM the GPU drew into (a picture drawn, then used as a texture): taken from the 2x
+		 * VRAM, where it is drawn at 2x with every line (the core's copy can hold only every other line of an
+		 * interlaced picture, or not be there yet) */
+		int depth = (tp >> 7) & 3, bx = (tp & 15) * 64, by = ((tp >> 4) & 1) * 256, hit = 0;
+		int shift = depth == 0 ? 2 : depth == 1 ? 1 : 0;
+		for (int y = (by + v0) >> 4; y <= (by + v1) >> 4 && !hit; y++)
+			for (int x = (bx + (u0 >> shift)) >> 6; x <= (bx + (u1 >> shift)) >> 6 && !hit; x++)
+				hit = drawnEver[(x & 15) | (y & 31) << 4];
+		if (hit) {
+			stDrawnRead++;
+			if (depth == 2 && !(ex[2] & 0xfffff)) {
+				TexRef r = { -2, (float)bx, (float)by };
+				tq_push(r);
+				stDraws++;
+				return;
+			}
+		}
 		if (!semi) tq_push(texture(tp, clut, V_ALL, u0, v0, u1, v1));
 		else {
 			tq_push(texture(tp, clut, V_OPQ, u0, v0, u1, v1));
@@ -984,6 +1073,7 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 	}
 	SDL_Vertex w[4];
 	TexRef t = tq_pop();
+	if (t.a == -2) { draw_from_vram(v, nv, (int)t.du, (int)t.dv, semi); return; }
 	for (int i = 0; i < nv; i++) {
 		w[i] = v[i];
 		w[i].tex_coord.x = (v[i].tex_coord.x + t.du) / (float)ATL;
@@ -1213,7 +1303,8 @@ static void prepare(void)
 	if (job.full) {
 		ents_reset();
 		memset(watched, 0, sizeof(watched));
-		const uint16_t *v = vram_src();
+		memset(drawnEver, 0, sizeof(drawnEver));
+		const uint16_t *v = wiiustation_gpu_vram();
 		if (v) memcpy(shadow, v, 1024 * 512 * 2);
 		bump(0, 0, 1024, 512);
 		up_add_vram();
@@ -1223,7 +1314,6 @@ static void prepare(void)
 	rc = wcmds;
 	rn = job.n;
 	pass = 0;
-	areaMarked = 0;
 	replay();
 	shadow_sync();
 	job.prepMs = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
@@ -1344,7 +1434,7 @@ static int draw_prepared(double waitMs)
 		wlog("hires: frame %u, per frame: main thread %.2f ms (waiting %.2f, copying VRAM %.2f, sending %.2f, drawing %.2f; max %.2f), "
 		     "first pass %.2f ms on %s, %u textured, %u GPU calls, "
 		     "%u texels decoded in %.1f pieces; %d textures in %d atlases, %u put out and %u draws without one, %u times full, "
-		     "%u changed while in use, %u read from VRAM drawn that frame (in 600 frames); "
+		     "%u changed while in use, %u read from VRAM the GPU drew (in 600 frames); "
 		     "%d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
 		     frames, sMain / nf, sWait / nf, sSnap / nf, sSend / nf, sDraw / nf, sMax, sPrep / nf, threaded ? "core 0" : "the main thread",
 		     sDraws / nf, sCalls / nf, sTexels / nf,
@@ -1392,15 +1482,18 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 		wlog("hires: no memory for the VRAM copy, the first pass is done on the main thread");
 	}
 	if (threaded) {
+		/* the pieces the first pass will compare with the core: as they are at the end of this frame */
 		const uint16_t *v = wiiustation_gpu_vram();
 		Uint64 ts = SDL_GetPerformanceCounter();
-		vsnapOn = v != NULL;
-		if (v) memcpy(vsnap, v, 1024 * 512 * 2);
+		for (int t = 0; t < TILES; t++) {
+			snapHave[t] = v && watched[t] && drawn[t] && frameNo - lastRead[t] <= 60;
+			if (snapHave[t]) copy_tile_to(vsnap, t, v);
+		}
 		snapMs = (double)(SDL_GetPerformanceCounter() - ts) * 1000.0 / (double)SDL_GetPerformanceFrequency();
 		inflight = 1;
 		SDL_SemPost(goSem);
 	} else {
-		vsnapOn = 0;
+		memset(snapHave, 0, sizeof(snapHave));
 		snapMs = 0;
 		prepare();
 		prepared = 1;
