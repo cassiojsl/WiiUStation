@@ -118,6 +118,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "show_fps",   &cfg.show_fps,   0, 2 },
 	{ "games_src",  &cfg.games_src,  0, 2 },
 	{ "games_chosen", &cfg.games_chosen, 0, 1 },
+	{ "usb2_use",   &cfg.usb2_use,   0, 1 },
 	{ "aspect",     &cfg.aspect,     0, 3 },
 	{ "filter",     &cfg.filter,     0, 2 },
 	{ "fx",         &cfg.fx,         0, FX_COUNT - 1 },
@@ -338,7 +339,7 @@ const char *emu_autofix_name(void)
 /* keys that only make sense globally (never in a per-game file) */
 static int global_only(const char *k)
 {
-	return !strcmp(k, "view") || !strcmp(k, "cover3d") || !strcmp(k, "menusfx") || !strcmp(k, "theme") || !strcmp(k, "autostart") || !strcmp(k, "autofix") || !strcmp(k, "sort") || !strcmp(k, "regionf") || !strcmp(k, "lang") || !strncmp(k, "hk", 2) || !strcmp(k, "games_dir") || !strcmp(k, "games_dir_usb") || !strcmp(k, "games_src") || !strcmp(k, "games_chosen") || !strcmp(k, "gpu_thread") ||
+	return !strcmp(k, "view") || !strcmp(k, "cover3d") || !strcmp(k, "menusfx") || !strcmp(k, "theme") || !strcmp(k, "autostart") || !strcmp(k, "autofix") || !strcmp(k, "sort") || !strcmp(k, "regionf") || !strcmp(k, "lang") || !strncmp(k, "hk", 2) || !strcmp(k, "games_dir") || !strcmp(k, "games_dir_usb") || !strcmp(k, "games_dir_usb2") || !strcmp(k, "usb2_use") || !strcmp(k, "games_src") || !strcmp(k, "games_chosen") || !strcmp(k, "gpu_thread") ||
 	       !strcmp(k, "spu_thread") || !strcmp(k, "resume") || !strcmp(k, "ffwd") || !strcmp(k, "pointer") || !strcmp(k, "tex565") || !strcmp(k, "menumusic");
 }
 
@@ -387,6 +388,7 @@ static void settings_defaults(void)
 	memcpy(cfg.hk, default_hotkeys, sizeof(cfg.hk));
 	strcpy(cfg.games_dir, WIIU_SD_ROOT);     /* no folder of its own: games are usually in a folder at the root of the SD card */
 	strcpy(cfg.games_dir_usb, "usb:");
+	strcpy(cfg.games_dir_usb2, "usb2:");
 	cfg.games_src = 0;
 	memcpy(cfg.map, default_map, sizeof(cfg.map));
 	memcpy(cfg.wmap, default_wmap, sizeof(cfg.wmap));
@@ -415,15 +417,22 @@ static int settings_parse(const char *path, int isGame)
 			char *v = eq + 1;
 			while (*v == ' ') v++;
 			v[strcspn(v, "\r\n")] = 0;
-			if (!strncmp(v, "usb:", 4)) strncpy(cfg.games_dir_usb, v, sizeof(cfg.games_dir_usb) - 1);
+			if (!strncmp(v, "usb:", 4) || !strncmp(v, "usb2:", 5)) strncpy(cfg.games_dir_usb, v, sizeof(cfg.games_dir_usb) - 1);
 			continue;
 		}
 		if (!strcmp(k, "games_dir") && version < 11) cfg.games_chosen = 1;   /* a folder chosen (or the old default) before this setting existed */
+		if (!strcmp(k, "games_dir_usb2")) {
+			char *v = eq + 1;
+			while (*v == ' ') v++;
+			v[strcspn(v, "\r\n")] = 0;
+			if (!strncmp(v, "usb2:", 5) || !strncmp(v, "usb:", 4)) strncpy(cfg.games_dir_usb2, v, sizeof(cfg.games_dir_usb2) - 1);
+			continue;
+		}
 		if (!strcmp(k, "games_dir")) {
 			char *v = eq + 1;
 			while (*v == ' ') v++;
 			v[strcspn(v, "\r\n")] = 0;
-			if (!strncmp(v, WIIU_SD_ROOT, strlen(WIIU_SD_ROOT)) || !strncmp(v, "usb:", 4))
+			if (!strncmp(v, WIIU_SD_ROOT, strlen(WIIU_SD_ROOT)) || !strncmp(v, "usb:", 4) || !strncmp(v, "usb2:", 5))
 				strncpy(cfg.games_dir, v, sizeof(cfg.games_dir) - 1);
 			continue;
 		}
@@ -479,7 +488,7 @@ static int settings_write(const char *path, int isGame)
 		if (!isGame || !global_only(OPTS[i].key))
 			fprintf(f, "%s = %d\n", OPTS[i].key, *OPTS[i].val);
 	for (int i = 0; i < NCOREOPT; i++) fprintf(f, "c_%s = %d\n", COREOPT[i].key, cfg.core[i]);
-	if (!isGame) fprintf(f, "games_dir = %s\ngames_dir_usb = %s\n", cfg.games_dir, cfg.games_dir_usb);
+	if (!isGame) fprintf(f, "games_dir = %s\ngames_dir_usb = %s\ngames_dir_usb2 = %s\n", cfg.games_dir, cfg.games_dir_usb, cfg.games_dir_usb2);
 	for (int i = 0; i < 16; i++) fprintf(f, "map%d = %d\n", i, cfg.map[i]);
 	for (int i = 0; i < 16; i++) fprintf(f, "wmap%d = %d\n", i, cfg.wmap[i]);
 	fclose(f);
@@ -542,6 +551,8 @@ void settings_reset_all(void)
 	settings_defaults();
 	snprintf(cfg.games_dir, sizeof(cfg.games_dir), "%s", keep.games_dir);
 	snprintf(cfg.games_dir_usb, sizeof(cfg.games_dir_usb), "%s", keep.games_dir_usb);
+	snprintf(cfg.games_dir_usb2, sizeof(cfg.games_dir_usb2), "%s", keep.games_dir_usb2);
+	cfg.usb2_use = keep.usb2_use;
 	cfg.games_src = keep.games_src;
 	cfg.games_chosen = keep.games_chosen;
 	if (!jit_available()) cfg.dynarec = 0;
@@ -2652,7 +2663,7 @@ int main(int argc, char **argv)
 	     jit_available() ? "available" : "unavailable", cfg.dynarec ? "on" : "off", cfg.gpu_thread ? "on" : "off",
 	     cfg.vsync == 2 ? "always" : cfg.vsync ? "auto" : "off", cfg.aspect, cfg.filter, cfg.region);
 	log_system();
-	usbfs_mount();               /* a FAT32 USB drive becomes "usb:/" (when there is one) */
+	usbfs_mount();               /* FAT32 USB drives become "usb:/" and "usb2:/" (when there are any) */
 
 	retro_set_environment(environment);
 	retro_set_video_refresh(video_cb);

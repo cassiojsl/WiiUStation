@@ -128,6 +128,8 @@ typedef struct {
 	int map[16];        /* PSX button (RETRO_DEVICE_ID_JOYPAD_*) -> WIIU_BTN bit index */
 	char games_dir[256];  /* folder the game browser opens (on the SD card) */
 	char games_dir_usb[256]; /* the same on the USB drive ("usb:" is its root) */
+	char games_dir_usb2[256];/* and on a second USB drive ("usb2:") */
+	int usb2_use;         /* the second drive's folder is chosen (0 = skipped: only the first drive is used) */
 	int games_src;        /* where the games are: 0 SD, 1 USB, 2 both */
 	int games_chosen;     /* 1 once the user chose the games folder (until then the home screen asks) */
 } wiiu_settings;
@@ -369,8 +371,11 @@ extern volatile int app_exiting;       /* the app is closing: downloads stop, ba
 int  net_perform(void *curl, int ownProgress);   /* curl_easy_perform that stops at once when the app closes */
 void net_wait_idle(int maxMs);         /* wait (at most maxMs) for downloads in other threads to stop */
 
-int usbfs_mount(void);       /* the FAT32 USB drive as "usb:/" (0 when there is none) */
-int usbfs_mounted(void);
+int usbfs_mount(void);       /* the FAT32 USB drives: the first is "usb:/", a second one "usb2:/" (returns how many are mounted) */
+int usbfs_mounted(void);     /* how many USB drives are mounted (0 = none) */
+int usbfs_count(void);
+int usbfs_refresh(void);              /* drop unplugged drives, mount new ones; 1 when something changed (cheap: call when the list opens) */
+int usbfs_drive_mounted(int drive);   /* drive 0 = "usb:", 1 = "usb2:" */
 void usbfs_unmount(void);
 const char *emu_load_error(void);      /* why the last game did not load */
 void update_install_on_exit(void);   /* swap the file and restart when the app closes */
