@@ -2478,6 +2478,9 @@ static int pick_games_folder(void);
 static int pick_usb_folder(void);
 static int pick_games_setup(void);
 static int ask_reset(void);
+#ifdef WIIU_DEV
+static void dev_screen(void);
+#endif
 static int softcore_notice(void);
 static int gamesChecked;
 static void text_screen(const char *title, const char *src, const char *emptyMsg);
@@ -2487,13 +2490,21 @@ static void settings(void)
 	if (!usbfs_mounted()) usbfs_mount();       /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
 	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_AIMX, S_AIMY,
-	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV, S_RETRO, S_RESET, S_UPDATE, S_COUNT };
+	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV,
+#ifdef WIIU_DEV
+	       S_DEV,
+#endif
+	       S_RETRO, S_RESET, S_UPDATE, S_COUNT };
 	static const char *allLabels[S_COUNT] = {
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
 		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen",
 		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
 		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
-		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...", "RetroAchievements...", "Reset all settings...", "Check for updates"
+		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...",
+#ifdef WIIU_DEV
+		"Dev...",
+#endif
+		"RetroAchievements...", "Reset all settings...", "Check for updates"
 	};
 	/* shown in the footer for the selected option */
 	static const char *allHelp[S_COUNT] = {
@@ -2548,6 +2559,9 @@ static void settings(void)
 		"Shows the PlayStation logo when a game starts (needs a real BIOS).",
 		"Applies the fixes that some known games need.",
 		"More options: threads, speed, sound, compatibility and GPU fixes.",
+#ifdef WIIU_DEV
+		"Development build only: log and diagnostic tools for finding crashes, freezes and slowdowns.",
+#endif
 		"Log in to RetroAchievements to earn achievements in your games.",
 		"Puts every setting back to its default. The games folder is kept. Asks first.",
 		"Looks for a new version of WiiUStation on GitHub.",
@@ -2574,6 +2588,9 @@ static void settings(void)
 			if (loaded && i > S_SCOPE && i < S_CORE) continue;
 			/* about the emulator, not the game: only in the home screen's Settings */
 			if (loaded && (i == S_BIOSCHECK || i == S_AUTOFIX || i == S_UPDATE || i == S_RETRO || i == S_RESET)) continue;
+#ifdef WIIU_DEV
+			if (i == S_DEV && (loaded || game)) continue;
+#endif
 			/* app-wide options are hidden while editing one game's settings */
 			if (game && (i == S_GAMES || i == S_SRC || i == S_GAMESUSB || i == S_VIEW || i == S_COVERS || i == S_RESUME || i == S_BGANIM ||
 			             i == S_FFWD || i == S_LANG || i == S_HOTKEYS || i == S_SFX || i == S_MUSIC || i == S_UPDATE ||
@@ -2637,6 +2654,15 @@ static void settings(void)
 			case S_AUTOSTART: values[k] = cfg.autostart ? "On" : "Off"; break;
 			case S_AUTOFIX: values[k] = cfg.autofix ? "On" : "Off"; break;
 			case S_UPDATE: values[k] = app_version(); break;
+#ifdef WIIU_DEV
+			case S_DEV: {
+				static char devStr[24];
+				int on = cfg.dev_livelog + cfg.dev_beat + cfg.dev_slow + cfg.dev_threads;
+				snprintf(devStr, sizeof(devStr), on ? "%d on" : "Off", on);
+				values[k] = devStr;
+				break;
+			}
+#endif
 			case S_RETRO:  values[k] = ra_logged_in() ? ra_user() : "Off"; break;
 			case S_RESUME: values[k] = cfg.resume ? "Ask" : "Off"; break;
 			case S_CORE:   values[k] = cfg.dynarec ? "Lightrec" : "Interpreter"; break;
@@ -2892,6 +2918,9 @@ static void settings(void)
 		case S_BIOS:   cfg.bios_hle = !cfg.bios_hle; status("Applies the next time a game is loaded."); break;
 		case S_LOGO:   cfg.bootlogo = !cfg.bootlogo; break;
 		case S_ADV:    advanced(); transition(); break;
+#ifdef WIIU_DEV
+		case S_DEV:    dev_screen(); transition(); break;
+#endif
 		case S_RETRO:  retro_screen(); transition(); break;
 		case S_RESET:
 			if (ask_reset()) {
@@ -2905,6 +2934,47 @@ static void settings(void)
 		}
 	}
 }
+
+#ifdef WIIU_DEV
+/* The Dev section (development builds only, make DEV=1). Every option is off by default and does its work in
+ * the watchdog thread or in the log, never in the game's own threads; all of it goes to log.txt. */
+static void dev_screen(void)
+{
+	static const char *labels[4] = { "Live log", "Beat", "Slowdown report", "Thread report" };
+	static const char *help[4] = {
+		"Writes the log to the card every second during a game, so a freeze that takes the whole console still leaves its last lines. Can cost a little speed.",
+		"A line every 2 seconds with the frame count, what the game loop was doing, the PS1 state and the free memory. Needs the live log to survive a freeze.",
+		"No limit on the slow lines, more detail in them, and a line for every frame that took more than two frames' time.",
+		"When the watchdog finds the game stuck, also lists where every thread of the app is.",
+	};
+	int *val[4] = { &cfg.dev_livelog, &cfg.dev_beat, &cfg.dev_slow, &cfg.dev_threads };
+	const char *values[4];
+	list_t L = { 1, 0 };
+	transition();
+	for (;;) {
+		for (int i = 0; i < 4; i++) values[i] = *val[i] ? "On" : "Off";
+		poll_touch();
+		uint32_t b = poll_buttons();
+		int dir = 0;
+		if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : 3;
+		if (b & WIIU_BTN_DOWN) L.sel = L.sel < 3 ? L.sel + 1 : 0;
+		if (b & (WIIU_BTN_RIGHT | WIIU_BTN_A)) dir = 1;
+		if (b & WIIU_BTN_LEFT) dir = -1;
+
+		draw_background();
+		int back = draw_header("Dev", 1);
+		int arrow = 0;
+		int t = list_run(&L, labels, values, 4, 1, &arrow, NULL);
+		if (t >= 0) dir = 1;
+		if (arrow) dir = arrow;
+		draw_footer(help[L.sel]);
+		present();
+
+		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
+		if (dir) *val[L.sel] = !*val[L.sel];
+	}
+}
+#endif
 
 static void advanced(void)
 {

@@ -99,6 +99,12 @@ typedef struct {
 	int deadzone;       /* analog stick dead zone, in 5% steps */
 	int multitap;       /* 4 players on port 1 */
 	int tex565;         /* 16-bit picture sent to the screen without converting it */
+#ifdef WIIU_DEV        /* development build only (make DEV=1): the Dev section of Settings */
+	int dev_livelog;    /* write the game's log lines to the card every second, not when the game closes */
+	int dev_beat;       /* a line every 2 s: frames, stage, PS1 state, memory (needs the live log to survive a freeze) */
+	int dev_slow;       /* no limit on the "slow" lines, plus a line for every frame that took too long */
+	int dev_threads;    /* when the watchdog reports a freeze, also where every thread is */
+#endif
 	int menumusic;      /* soft background music in the menus */
 	int hires_fast;     /* 640x480 frames: 0 full, 1 half the lines when slow (auto), 2 always */
 	int p1first;        /* player 1: 0 the GamePad (when on), 1 the first Pro/Classic/Wii Remote */
@@ -325,6 +331,9 @@ const char *update_error(void);
 void wlog(const char *fmt, ...);        /* log.txt */
 void wlog_init(void);
 void wlog_activity(const char *what);   /* kept for the next start if the app dies */
+#ifdef WIIU_DEV
+void wlog_checkpoint(void);              /* writes the lines held while a game runs (they stay held) */
+#endif
 void wlog_hold(int on);                 /* 1: log lines wait in memory (a game runs), 0: written now */
 int  emu_running_now(void);             /* a game is running (frames in the last half second) */
 void audio_take_stats(unsigned *underruns, unsigned *drops);
