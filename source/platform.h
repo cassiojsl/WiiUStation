@@ -132,6 +132,14 @@ typedef struct {
 	int usb2_use;         /* the second drive's folder is chosen (0 = skipped: only the first drive is used) */
 	int games_src;        /* where the games are: 0 SD, 1 USB, 2 both */
 	int games_chosen;     /* 1 once the user chose the games folder (until then the home screen asks) */
+	/* development build only (make DEV=1): the Dev section of Settings. Kept LAST, so the fields above sit at
+	 * the same place in both kinds of build. */
+#ifdef WIIU_DEV
+	int dev_livelog;    /* write the game's log lines to the card every second, not when the game closes */
+	int dev_beat;       /* a line every 2 s: frames, stage, PS1 state, memory (needs the live log to survive a freeze) */
+	int dev_slow;       /* no limit on the "slow" lines, plus a line for every frame that took too long */
+	int dev_threads;    /* when the watchdog reports a freeze, also where every thread is */
+#endif
 } wiiu_settings;
 
 extern wiiu_settings cfg;
@@ -327,6 +335,9 @@ const char *update_error(void);
 void wlog(const char *fmt, ...);        /* log.txt */
 void wlog_init(void);
 void wlog_activity(const char *what);   /* kept for the next start if the app dies */
+#ifdef WIIU_DEV
+void wlog_checkpoint(void);              /* writes the lines held while a game runs (they stay held) */
+#endif
 void wlog_hold(int on);                 /* 1: log lines wait in memory (a game runs), 0: written now */
 int  emu_running_now(void);             /* a game is running (frames in the last half second) */
 void audio_take_stats(unsigned *underruns, unsigned *drops);

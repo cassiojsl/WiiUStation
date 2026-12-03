@@ -44,11 +44,23 @@ CORE_CXX	:=	$(DEVKITPPC)/bin/powerpc-eabi-g++ -DWIIU -I$(DEVKITPRO)/wut/include 
 # version shown in the app and compared with GitHub releases: the git tag
 # (v1.2.0), or tag-commits-hash between releases
 APP_VERSION	?=	$(shell git describe --tags --always 2>/dev/null || echo dev)
+# DEV=1: a development build with the "Dev" section in Settings (log and diagnostics
+# options, see source/devtools). Never used for releases: without it none of that code is compiled.
+DEV		?=	0
+ifeq ($(DEV),1)
+# once: the build dir's make reads this file again with APP_VERSION exported
+ifeq ($(filter %-dev,$(APP_VERSION)),)
+APP_VERSION	:=	$(APP_VERSION)-dev
+endif
+endif
 export APP_VERSION
 
 CFLAGS		:=	-std=gnu11 -O2 -Wall -Wno-unused -ffunction-sections -fdata-sections \
 			$(MACHDEP) -D__WIIU__ $(INCLUDE) -DAPP_VERSION=\"$(APP_VERSION)\" \
 			-DRC_NO_THREADS=1 -DRC_CLIENT_SUPPORTS_HASH=1 -DRC_HASH_NO_ENCRYPTED -DRC_HASH_NO_ZIP -DRC_HASH_NO_ROM
+ifeq ($(DEV),1)
+CFLAGS		+=	-DWIIU_DEV=1
+endif
 CXXFLAGS	:=	$(CFLAGS)
 LDFLAGS		=	$(ARCH) $(RPXSPECS) $(MACHDEP) -Wl,--gc-sections -Wl,-Map,$(notdir $*.map)
 
@@ -90,6 +102,9 @@ $(BUILD): core
 	@# the version is a -D in the compile line, which make does not notice: when it
 	@# changes, the file that shows it is built again
 	@echo "$(APP_VERSION)" | cmp -s - $@/appver.txt || { echo "$(APP_VERSION)" > $@/appver.txt; touch $(TOPDIR)/source/update.c; }
+	@# -DWIIU_DEV is a -D too, and it changes the settings struct every file shares: when DEV changes,
+	@# every file of the app is built again (the core does not use it)
+	@echo "$(DEV)" | cmp -s - $@/dev.txt || { rm -f $@/*.o $@/*.d $(TOPDIR)/$(TARGET).elf; echo "$(DEV)" > $@/dev.txt; }
 	@# the version also goes inside the .wuhb as a plain text file (a tool can read it from the SD card)
 	@printf 'WIIUSTATION-VERSION:%s:END\n' "$(APP_VERSION)" | cmp -s - $(TOPDIR)/content/version.txt || { printf 'WIIUSTATION-VERSION:%s:END\n' "$(APP_VERSION)" > $(TOPDIR)/content/version.txt; rm -f $(TOPDIR)/$(notdir $(TARGET)).wuhb; }
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile

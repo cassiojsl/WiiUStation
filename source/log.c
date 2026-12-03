@@ -21,7 +21,11 @@
 #define LOG_OLD    WIIU_APP_DIR "/log.old.txt"
 #define RUN_FLAG   WIIU_APP_DIR "/running.flag"
 #define LOG_MAX    (256 * 1024)
+#ifdef WIIU_DEV
+#define LINES_MAX  4000                    /* dev build: the beat (a line every 2 s) and the slow lines need room */
+#else
 #define LINES_MAX  500                     /* per run: routine lines (sound, slow stretches, alive) */
+#endif
 #define IMPORTANT_MAX 1500                 /* per run: loads, errors, sessions, exits are always kept */
 
 static FILE *lf;
@@ -49,6 +53,9 @@ void wlog(const char *fmt, ...)
 	/* what matters when something went wrong is never dropped: only the
 	 * routine lines (sound state, slow stretches, alive) have a limit */
 	int routine = !strncmp(b, "spu ", 4) || !strncmp(b, "slow:", 5) || !strncmp(b, "alive", 5) || !strncmp(b, "cd:", 3);
+#ifdef WIIU_DEV
+	routine = routine || !strncmp(b, "beat ", 5) || !strncmp(b, "spike:", 6) || !strncmp(b, "slow+:", 6);
+#endif
 	int room = routine ? lines < LINES_MAX : important < IMPORTANT_MAX;
 	if (strcmp(b, last) && room) {                    /* no repeats, no floods */
 		time_t now = time(NULL);
@@ -72,6 +79,22 @@ void wlog(const char *fmt, ...)
 	}
 	if (lock) SDL_UnlockMutex(lock);
 }
+
+#ifdef WIIU_DEV
+/* dev build: writes the held lines to the card now and keeps holding (called about once a second by the
+ * watchdog thread, never by the game's own threads). Never waits for the lock: if a thread is writing, the
+ * next call does it. */
+void wlog_checkpoint(void)
+{
+	if (!lock || SDL_TryLockMutex(lock) != 0) return;
+	if (hold && holdBuf && holdLen && lf) {
+		fwrite(holdBuf, 1, holdLen, lf);
+		fflush(lf);
+		holdLen = 0;
+	}
+	SDL_UnlockMutex(lock);
+}
+#endif
 
 /* on: the lines wait in memory (a game is running); off: they are written now */
 void wlog_hold(int on)
