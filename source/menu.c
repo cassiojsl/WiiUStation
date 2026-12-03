@@ -3024,7 +3024,7 @@ static void credits(void)
 		"Mozilla CA certificate store (certifi)",
 		"",
 		"#Content",
-		"Game covers  -  xlenore/psx-covers",
+		"Game covers  -  cassiojsl/psx-covers",
 		"Game bezels  -  The Bezel Project (bezelproject-PSX)",
 		"Game details  -  libretro-database / PSX Data Center (CC BY-SA 4.0)",
 		"",

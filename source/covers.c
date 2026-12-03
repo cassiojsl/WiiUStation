@@ -6,7 +6,7 @@
  *     the file name, or the ID PCSX-ReARMed reports after loading (.chd).
  *     Results are remembered in sd:/wiiu/apps/WiiUStation/covers/ids.txt.
  *  2. Cover: sd:/wiiu/apps/WiiUStation/covers/<ID>.jpg, downloaded in the background from
- *     github.com/xlenore/psx-covers (covers/default/<ID>.jpg) over HTTPS,
+ *     github.com/cassiojsl/psx-covers (covers/default/<ID>.jpg) over HTTPS,
  *     verified against Mozilla's root store (content/cacert.pem).
  *     3D boxes (Settings -> Covers: 3D) come from covers/3d/<ID>.png and
  *     are stored in covers/3d/. Without a 3D box the 2D cover is shown.
@@ -28,8 +28,8 @@
 
 #define COVER_DIR   WIIU_COVER_DIR
 #define ID_FILE     COVER_DIR "/ids.txt"
-#define COVER_URL   "https://raw.githubusercontent.com/xlenore/psx-covers/main/covers/default/%s.jpg"
-#define COVER3D_URL "https://raw.githubusercontent.com/xlenore/psx-covers/main/covers/3d/%s.png"
+#define COVER_URL   "https://raw.githubusercontent.com/cassiojsl/psx-covers/main/covers/default/%s.jpg"
+#define COVER3D_URL "https://raw.githubusercontent.com/cassiojsl/psx-covers/main/covers/3d/%s.png"
 #define COVER3D_DIR COVER_DIR "/3d"
 
 /* Covers are tracked by a key: "<ID>" for the 2D cover, "<ID>#3" for the

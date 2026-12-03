@@ -89,7 +89,7 @@ Settings → Button mapping.
   supported.
 - **Covers**: the game ID is read from the disc image (SYSTEM.CNF), the PBP
   header, the file name, or the running game (CHD). The cover is downloaded
-  over HTTPS from [xlenore/psx-covers](https://github.com/xlenore/psx-covers).
+  over HTTPS from [cassiojsl/psx-covers](https://github.com/cassiojsl/psx-covers).
 - **Picture**:
   - filters: Smooth, Pixel, Sharp smooth;
   - effects: scanlines, CRT mask;
@@ -249,7 +249,7 @@ contributors) and the PCSX / PCSX-df / PCSX-Reloaded teams. **Lightrec** and
 homebrew community. **Aroma**. **SDL2** for Wii U, **libcurl**, **Mbed TLS**,
 **FreeType**, **HarfBuzz**, **rcheevos** (RetroAchievements.org, MIT). **libmocha** (USB access, by Maschell, Dimok and
 contributors, LGPL-3.0) and **libfat** (FAT32, by Chishm, Sven Peter and
-devkitPro, BSD-style licence). Covers from **xlenore/psx-covers**. Game
+devkitPro, BSD-style licence). Covers from **cassiojsl/psx-covers**. Game
 bezels from **The Bezel Project** (bezelproject-PSX). Game
 details from **libretro-database** (built from the PSX Data Center,
 CC BY-SA 4.0). The full list is in the app under **Credits**.
