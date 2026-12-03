@@ -380,9 +380,7 @@ static void draw_toast(void)
 	if (!toast.tex && toast.icon[0] && now - (uint32_t)toast.triedAt > 500) {
 		struct stat st;
 		toast.triedAt = (int)now;
-		SDL_Surface *ms = (SDL_Surface *)ra_icon_from_memory(toast.icon);   /* fetched while the game runs */
-		if (ms) { toast.tex = SDL_CreateTextureFromSurface(renderer, ms); SDL_FreeSurface(ms); }
-		else if (stat(toast.icon, &st) == 0 && st.st_size > 0) {
+		if (stat(toast.icon, &st) == 0 && st.st_size > 0) {
 			SDL_Surface *sf = IMG_Load(toast.icon);
 			if (sf) { toast.tex = SDL_CreateTextureFromSurface(renderer, sf); SDL_FreeSurface(sf); }
 		}
