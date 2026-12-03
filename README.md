@@ -2,19 +2,14 @@
 
 ![WiiUStation](meta/source/logo_wide.png)
 
-**PlayStation (PS1) emulator for the Wii U, based on PCSX-ReARMed.**
+**PlayStation emulator for the Wii U.**
 
-A standalone app for the Aroma environment (`.wuhb`). The emulator core is
-[PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed), linked into the app
-through the libretro API, so RetroArch is not needed. The menu, video,
-controllers, covers and saves are WiiUStation's own.
+WiiUStation is a standalone PlayStation emulator designed for the Nintendo Wii U's Aroma environment (`.wuhb`). Built on the [PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed) core via the libretro API, it operates independently without requiring RetroArch. WiiUStation features a fully native interface, supporting custom menus, video display, controller inputs, game cover art, save file management, cheats, RetroAchievements, USB storage, and more.
 
 ## Install
 
 1. Copy `WiiUStation.wuhb` to `sd:/wiiu/apps/`.
-2. Start WiiUStation once. It creates its folder next to the app
-   (versions 1.0.0 and 1.0.1 kept it at `sd:/WiiUStation`; it is moved back
-   on the first start):
+2. Start WiiUStation once. It creates its folder next to the app.
 
 ```
 sd:/wiiu/apps/WiiUStation/
@@ -89,7 +84,7 @@ Settings → Button mapping.
   supported.
 - **Covers**: the game ID is read from the disc image (SYSTEM.CNF), the PBP
   header, the file name, or the running game (CHD). The cover is downloaded
-  over HTTPS from [xlenore/psx-covers](https://github.com/xlenore/psx-covers).
+  over HTTPS from [cassiojsl/psx-covers](https://github.com/cassiojsl/psx-covers).
 - **Picture**:
   - filters: Smooth, Pixel, Sharp smooth;
   - effects: scanlines, CRT mask;
@@ -249,7 +244,7 @@ contributors) and the PCSX / PCSX-df / PCSX-Reloaded teams. **Lightrec** and
 homebrew community. **Aroma**. **SDL2** for Wii U, **libcurl**, **Mbed TLS**,
 **FreeType**, **HarfBuzz**, **rcheevos** (RetroAchievements.org, MIT). **libmocha** (USB access, by Maschell, Dimok and
 contributors, LGPL-3.0) and **libfat** (FAT32, by Chishm, Sven Peter and
-devkitPro, BSD-style licence). Covers from **xlenore/psx-covers**. Game
+devkitPro, BSD-style licence). Covers from **cassiojsl/psx-covers**. Game
 bezels from **The Bezel Project** (bezelproject-PSX). Game
 details from **libretro-database** (built from the PSX Data Center,
 CC BY-SA 4.0). The full list is in the app under **Credits**.

@@ -122,7 +122,7 @@ GPL-2.0-or-later. Source code is available on GitHub.
 GPU fixes
 GPU rendering on core 2
 Game
-Game covers  -  xlenore/psx-covers
+Game covers  -  cassiojsl/psx-covers
 Game list
 Game on the TV, touch buttons on the GamePad (save, load, pause...).
 Game settings
