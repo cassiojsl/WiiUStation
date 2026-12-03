@@ -34,13 +34,16 @@ own. Without a BIOS, the built-in HLE BIOS is used.
 
 ### Games on a USB drive
 
-A **FAT32** USB drive (with Aroma) can hold your games too. When a drive is
-detected, **Settings → Games source** lets you choose **SD**, **USB** or
-**SD + USB**, with a folder for each. With both, the game list shows them
-together (games from the drive are tagged **[USB]**) and the **ZR** filter
-can show only one of them. The drive is only read: saves, states and
-settings stay on the SD card. If the Wii U asks to format the drive, do not
-accept: Aroma's UStealth option (Aroma Base Plugin) hides that dialog.
+A **FAT32** USB drive (with Aroma) can hold your games too, and a second drive in the other USB
+slot works at the same time (it is mounted as `usb2:`). When a drive is detected,
+**Settings → Games source** lets you choose **SD**, **USB** or **SD + USB**, with a folder for
+each; **USB 2 games folder** sets the second drive's folder (or stops using it). With more than
+one source, the game list shows them together (games from a drive are tagged **[USB]**, or
+**[USB1]** and **[USB2]** when two drives are used) and the **ZR** filter can show only the SD
+card or only the USB drives. Drives can be plugged in or taken out at any time: they are checked
+again when the home screen or the game list opens. The drives are only read: saves, states and
+settings stay on the SD card. If the Wii U asks to format a drive, do not accept: Aroma's
+UStealth option (Aroma Base Plugin) hides that dialog.
 
 ## Controls
 

@@ -1,17 +1,18 @@
 # Changelog
 
-## Unreleased
+## v1.0.7
 
 ### Added
-- Two USB drives at once. A FAT32 drive in each USB slot is now mounted: the first as `usb:` and
-  the second as `usb2:`. The game list shows the SD card and every USB drive that is set up
-  together (SD + USB1 + USB2); with one USB drive or only the SD card it works as before.
-- USB drives can be plugged in or taken out at any time: when the home screen or the game list
-  opens, the drives are checked again (one small read each). A new drive is mounted, a removed one
-  is dropped and its games folder is left out of the list instead of showing an error.
-- When a second USB drive is found during the games folder setup, you are asked for its folder,
-  or you can skip it and go on with one drive. Settings has a "USB 2 games folder" item to
-  choose it later (left: stop using it).
+- Two USB drives at once (`usb:` and `usb2:`). The game list shows the SD card and every USB
+  drive that is set up together. Drives can be plugged in or taken out at any time: they are
+  checked again when the home screen or the game list opens.
+- The games folder setup asks for the second drive's folder (or you can skip it). Settings has a
+  new "USB 2 games folder" item.
+
+### Improved
+- RetroAchievements icons no longer slow the game down: they are downloaded only when a screen
+  needs them, never in the background while a game runs, and are read from the card by a thread
+  of their own.
 
 ## v1.0.6
 
