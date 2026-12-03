@@ -226,6 +226,10 @@ static void shadow_fill(int x, int y, int w, int h, uint32_t c)
 static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
 	static uint16_t line_[1024];
+	/* the source as the core has it: a piece no texture reads from is not kept level, it is copied first */
+	for (int j = 0; j < h; j += 16 - ((sy + j) & 15))
+		for (int i = 0; i < w; i += 64 - ((sx + i) & 63))
+			watch(tile((sx + i) & 1023, (sy + j) & 511));
 	for (int j = 0; j < h; j++) {
 		const uint16_t *s = shadow + ((sy + j) & 511) * 1024;
 		for (int i = 0; i < w; i++) line_[i] = s[(sx + i) & 1023];
