@@ -1406,7 +1406,11 @@ static uint32_t dumpEx[8];
 static int dumpSx, dumpSy, dumpHres, dumpVres, dumpPx, dumpPy, dumpPw, dumpPh, dumpRgb24;
 static int dumpWords;
 
-void hires_dump_request(void) { if (hires_active() && !dumpStage) dumpStage = 1; }
+void hires_dump_request(void)
+{
+	wlog("hires dump: asked (2x %s, stage %d)", hires_active() ? "on" : "off", dumpStage);
+	if (hires_active() && !dumpStage) dumpStage = 1;
+}
 
 static void dump_save(SDL_Surface *s, const char *name)
 {
@@ -1417,12 +1421,15 @@ static void dump_save(SDL_Surface *s, const char *name)
 
 static void dump_write(void)
 {
+	wlog("hires dump %03d: writing starts", dumpNo);
 	wiiu_mkdirs(WIIU_APP_DIR "/dumps");
+	wlog("hires dump %03d: folder ready", dumpNo);
 	char path[160];
 	/* the core's VRAM */
 	snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-ps1.vram", dumpNo);
 	FILE *f = fopen(path, "wb");
 	if (f) { fwrite(dumpVram, 1, 1024 * 512 * 2, f); fclose(f); }
+	wlog("hires dump %03d: ps1.vram %s", dumpNo, f ? "written" : "NOT written");
 	uint32_t *px = malloc(1024 * 512 * 4);
 	if (px) {
 		for (int i = 0; i < 1024 * 512; i++) {
@@ -1435,15 +1442,18 @@ static void dump_write(void)
 		if (s) { dump_save(s, "ps1.bmp"); SDL_FreeSurface(s); }
 		free(px);
 	}
+	wlog("hires dump %03d: ps1.bmp done", dumpNo);
 	/* the 2x texture */
 	int W = 1024 * SCALE, H = 512 * SCALE;
 	uint32_t *t = malloc((size_t)W * H * 4);
 	uint8_t *a = malloc((size_t)W * H * 3);
 	if (t && a) {
+		wlog("hires dump %03d: reading the 2x texture", dumpNo);
 		SDL_Texture *prev = SDL_GetRenderTarget(R);
 		SDL_SetRenderTarget(R, vramTex);
 		int rc2 = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ARGB8888, t, W * 4);
 		SDL_SetRenderTarget(R, prev);
+		wlog("hires dump %03d: 2x texture read (result %d)", dumpNo, rc2);
 		if (rc2 == 0) {
 			SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(t, W, H, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
 			if (s) { dump_save(s, "2x.bmp"); SDL_FreeSurface(s); }
@@ -1454,6 +1464,7 @@ static void dump_write(void)
 	}
 	free(t);
 	free(a);
+	wlog("hires dump %03d: 2x files done", dumpNo);
 	/* the state */
 	snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-info.txt", dumpNo);
 	f = fopen(path, "w");
@@ -1480,10 +1491,19 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	R = (SDL_Renderer *)renderer;
 	if (!hires_active() || !setup(R)) { ncmds = 0; return 0; }
 	start_worker();
+#ifdef WIIU_DEV
+	if (dumpStage) wlog("hires dump: frame with stage %d, waiting for the first pass", dumpStage);
+#endif
 	Uint64 tw0 = SDL_GetPerformanceCounter();
 	wait_worker();
 	double waitMs = (double)(SDL_GetPerformanceCounter() - tw0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+#ifdef WIIU_DEV
+	if (dumpStage) wlog("hires dump: first pass done, drawing");
+#endif
 	int shown = prepared ? draw_prepared(waitMs) : -1;
+#ifdef WIIU_DEV
+	if (dumpStage) wlog("hires dump: drawn (shown %d)", shown);
+#endif
 #ifdef WIIU_DEV
 	if (dumpStage == 2) {       /* the 2x texture now holds the frame the core's VRAM copy was taken at */
 		dump_write();
@@ -1516,7 +1536,8 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 			dumpPx = job.px; dumpPy = job.py; dumpPw = job.pw; dumpPh = job.ph;
 			dumpRgb24 = job.rgb24; dumpWords = job.n;
 			dumpStage = 2;
-		} else dumpStage = 0;
+			wlog("hires dump: VRAM copied (%d command words, source %d,%d, %d x %d)", dumpWords, dumpSx, dumpSy, dumpHres, dumpVres);
+		} else { dumpStage = 0; wlog("hires dump: no memory or no VRAM for the copy"); }
 	}
 #endif
 	job.w = w;
