@@ -2,19 +2,14 @@
 
 ![WiiUStation](meta/source/logo_wide.png)
 
-**PlayStation (PS1) emulator for the Wii U, based on PCSX-ReARMed.**
+**PlayStation emulator for the Wii U.**
 
-A standalone app for the Aroma environment (`.wuhb`). The emulator core is
-[PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed), linked into the app
-through the libretro API, so RetroArch is not needed. The menu, video,
-controllers, covers and saves are WiiUStation's own.
+WiiUStation is a standalone PlayStation emulator designed for the Nintendo Wii U's Aroma environment (`.wuhb`). Built on the [PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed) core via the libretro API, it operates independently without requiring RetroArch. WiiUStation features a fully native interface, supporting custom menus, video display, controller inputs, game cover art, save file management, cheats, RetroAchievements, USB storage, and more.
 
 ## Install
 
 1. Copy `WiiUStation.wuhb` to `sd:/wiiu/apps/`.
-2. Start WiiUStation once. It creates its folder next to the app
-   (versions 1.0.0 and 1.0.1 kept it at `sd:/WiiUStation`; it is moved back
-   on the first start):
+2. Start WiiUStation once. It creates its folder next to the app.
 
 ```
 sd:/wiiu/apps/WiiUStation/
