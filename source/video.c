@@ -40,6 +40,7 @@ static int           texFmt = -1;
 static int           frameW = 320, frameH = 240;
 static int           lastFilter = -1;
 static int           haveFrame;
+static int           frameIsHires;   /* the latest frame is the 2x texture of hires_frame(), not a frame of the ring */
 static unsigned      framesIn, framesNull;
 
 static TTF_Font     *osdFont, *fpsBig, *fpsSmall;
@@ -308,6 +309,7 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 			frameW = tw;
 			frameH = th;
 			haveFrame = 1;
+			frameIsHires = 1;
 			return;
 		}
 	}
@@ -346,6 +348,7 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 	frameW = w;
 	frameH = h;
 	haveFrame = 1;
+	frameIsHires = 0;
 }
 
 void video_osd(const char *msg)
@@ -1224,6 +1227,27 @@ int video_save_frame(const char *path, int width)
 	/* conv holds the last frame as ARGB8888, frameW x frameH, stride frameW */
 	SDL_Surface *src, *dst;
 	int ok;
+	if (frameIsHires) {
+		/* the 2x picture is in a GPU texture: conv and lastRaw hold an older, smaller frame (using them
+		 * with the 2x size ran past their ends and froze the console), so the pixels are read from it */
+		if (!frameTex || frameW <= 0 || frameH <= 0 || frameW > 1280 || frameH > 1024) return 0;
+		SDL_Surface *g = SDL_CreateRGBSurfaceWithFormat(0, frameW, frameH, 32, SDL_PIXELFORMAT_ARGB8888);
+		if (!g) return 0;
+		SDL_Rect rr = { 0, 0, frameW, frameH };
+		SDL_Texture *prevT = SDL_GetRenderTarget(renderer);
+		SDL_SetRenderTarget(renderer, frameTex);
+		int rc = SDL_RenderReadPixels(renderer, &rr, SDL_PIXELFORMAT_ARGB8888, g->pixels, g->pitch);
+		SDL_SetRenderTarget(renderer, prevT);
+		SDL_Surface *o = g;
+		if (rc == 0 && width > 0) {            /* a preview (save state): width x 3/4, like the normal frame */
+			o = SDL_CreateRGBSurfaceWithFormat(0, width, width * 3 / 4, 32, SDL_PIXELFORMAT_ARGB8888);
+			if (o) SDL_BlitScaled(g, NULL, o, NULL);
+		}
+		ok = rc == 0 && o && IMG_SavePNG(o, path) == 0;
+		if (o && o != g) SDL_FreeSurface(o);
+		SDL_FreeSurface(g);
+		return ok;
+	}
 	if (!haveFrame || !conv) return 0;
 	if (tex565 && lastRaw) convert_frame(lastRaw, frameW, frameH, lastPitch);   /* conv is not kept in this mode */
 	src = SDL_CreateRGBSurfaceWithFormatFrom(conv, frameW, frameH, 32, frameW * 4,
