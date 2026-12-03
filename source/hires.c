@@ -457,14 +457,33 @@ static int evict_one(void)
 	return 1;
 }
 
+/* the atlases are full: every entry this frame has not used goes at once (one pass, not one search per entry) */
+static unsigned sweptFrame;
+static void evict_all_unused(void)
+{
+	for (int i = 0; i < NENT; i++) {
+		Ent *e = &ents[i];
+		if (!e->live || e->frameUsed == frameNo) continue;
+		piece_free(e->a, e->ax, e->ay, e->size);
+		ent_unlink(i);
+		stEvicted++;
+	}
+}
+
 static int alloc_piece(int s, int *x, int *y)
 {
-	for (int tries = 0; tries < 256; tries++) {
-		int a = piece_alloc(s, x, y);
-		if (a >= 0) return a;
-		if (!evict_one()) return -1;
+	int a = piece_alloc(s, x, y);
+	if (a >= 0) return a;
+	/* a few of the oldest first: most of the time that makes room */
+	for (int tries = 0; tries < 8; tries++) {
+		if (!evict_one()) break;
+		if ((a = piece_alloc(s, x, y)) >= 0) return a;
 	}
-	return -1;
+	/* then all the unused ones, once a frame; after that this frame's draws do without (no long searches) */
+	if (sweptFrame == frameNo) return -1;
+	sweptFrame = frameNo;
+	evict_all_unused();
+	return piece_alloc(s, x, y);
 }
 
 static uint32_t *lock_atlas(int a)
@@ -593,7 +612,7 @@ static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 		}
 		int ox, oy, s = square(nu0, nv0, nu1, nv1, &ox, &oy), x, y;
 		if (!e) {
-			if (!nfree && !evict_one()) { stMisses++; return none; }
+			if (!nfree && (sweptFrame == frameNo || !evict_one())) { stMisses++; return none; }
 			i = freeEnt[--nfree];
 			e = &ents[i];
 			e->key = key; e->win = win; e->var = var; e->live = 1; e->frameUsed = 0;
