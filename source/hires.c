@@ -45,7 +45,7 @@ static int ready, failed, resync;
 static uint32_t ex[8];                 /* drawing state (host endian) */
 static int pass;                       /* 0: prepare on the CPU, 1: draw */
 static unsigned frameNo;
-static unsigned stDraws, stTexels, stPieces, stMisses, stCalls, stEvicted;
+static unsigned stDraws, stTexels, stPieces, stMisses, stCalls, stEvicted, stSweeps, stMoves;
 
 static inline uint32_t le32(uint32_t v) { return SDL_SwapLE32(v); }
 static inline unsigned le16(uint16_t v) { return SDL_SwapLE16(v); }
@@ -459,11 +459,11 @@ static int evict_one(void)
 
 /* the atlases are full: every entry this frame has not used goes at once (one pass, not one search per entry) */
 static unsigned sweptFrame;
-static void evict_all_unused(void)
+static void evict_all_unused(unsigned before)
 {
 	for (int i = 0; i < NENT; i++) {
 		Ent *e = &ents[i];
-		if (!e->live || e->frameUsed == frameNo) continue;
+		if (!e->live || e->frameUsed >= before) continue;
 		piece_free(e->a, e->ax, e->ay, e->size);
 		ent_unlink(i);
 		stEvicted++;
@@ -482,7 +482,10 @@ static int alloc_piece(int s, int *x, int *y)
 	/* then all the unused ones, once a frame; after that this frame's draws do without (no long searches) */
 	if (sweptFrame == frameNo) return -1;
 	sweptFrame = frameNo;
-	evict_all_unused();
+	stSweeps++;
+	evict_all_unused(frameNo - 1);                           /* those the last frame did not use either */
+	if ((a = piece_alloc(s, x, y)) >= 0) return a;
+	evict_all_unused(frameNo);                               /* then the rest this frame has not used */
 	return piece_alloc(s, x, y);
 }
 
@@ -603,6 +606,7 @@ static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 			}
 	}
 	if (!e || !fits || stale) {
+		if (stale) stMoves++;
 		int nu0 = u0, nv0 = v0, nu1 = u1, nv1 = v1;
 		if (e && !stale) {                                   /* grow: keep what it held */
 			if (e->ox < nu0) nu0 = e->ox;
@@ -1175,7 +1179,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	SDL_SetRenderDrawBlendMode(R, prevBlend);
 	SDL_SetRenderDrawColor(R, pr, pg, pb, pa);
 
-	static unsigned frames, sDraws, sTexels, sPieces, sMisses, sCalls, sEvicted;
+	static unsigned frames, sDraws, sTexels, sPieces, sMisses, sCalls, sEvicted, sSweeps, sMoves;
 	static double sPrep, sSend, sDraw, sAll, sMax;
 	double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
 	double ms = (double)(SDL_GetPerformanceCounter() - t0) * f;
@@ -1184,7 +1188,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	sDraw += (double)(t3 - t2) * f;
 	sAll += ms;
 	if (ms > sMax) sMax = ms;
-	sDraws += stDraws; sTexels += stTexels; sPieces += stPieces; sMisses += stMisses; sCalls += stCalls; sEvicted += stEvicted;
+	sDraws += stDraws; sTexels += stTexels; sPieces += stPieces; sMisses += stMisses; sCalls += stCalls; sEvicted += stEvicted; sSweeps += stSweeps; sMoves += stMoves;
 	if (++frames % 600 == 1) {
 		int nf = frames > 600 ? 600 : (int)frames;
 		int nw = 0, live = 0, na = 0;
@@ -1192,15 +1196,16 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 		for (int k = 0; k < NENT; k++) live += ents[k].live;
 		for (int a = 0; a < NATLAS; a++) na += atlas[a] != NULL;
 		wlog("hires: frame %u, per frame: %.2f ms (CPU %.2f, sending %.2f, drawing %.2f; max %.2f), %u textured, %u GPU calls, "
-		     "%u texels decoded in %.1f pieces; %d textures in %d atlases, %u put out and %u draws without one (in 600 frames); "
+		     "%u texels decoded in %.1f pieces; %d textures in %d atlases, %u put out and %u draws without one, %u times full, "
+		     "%u changed while in use (in 600 frames); "
 		     "%d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
 		     frames, sAll / nf, sPrep / nf, sSend / nf, sDraw / nf, sMax, sDraws / nf, sCalls / nf, sTexels / nf,
-		     (double)sPieces / nf, live, na, sEvicted, sMisses,
+		     (double)sPieces / nf, live, na, sEvicted, sMisses, sSweeps, sMoves,
 		     ncmds, dropped ? " (dropped some)" : "", nw, sx, sy, pw, ph, px, py, w, h);
 		sPrep = sSend = sDraw = sAll = sMax = 0;
-		sDraws = sTexels = sPieces = sMisses = sCalls = sEvicted = 0;
+		sDraws = sTexels = sPieces = sMisses = sCalls = sEvicted = sSweeps = sMoves = 0;
 	}
-	stDraws = stTexels = stPieces = stMisses = stCalls = stEvicted = 0;
+	stDraws = stTexels = stPieces = stMisses = stCalls = stEvicted = stSweeps = stMoves = 0;
 	ncmds = 0;
 	dropped = 0;
 	if (!shown) return 0;
