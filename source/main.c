@@ -15,10 +15,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <coreinit/exception.h>
-#ifdef WIIU_DEV
-#include <coreinit/memheap.h>
-#include <coreinit/memexpheap.h>
-#endif
 #include <coreinit/memorymap.h>
 #include <coreinit/memdefaultheap.h>
 #include <coreinit/debug.h>
@@ -2349,13 +2345,13 @@ static int watchdog_thread(void *ud)
 		if (wdActive) {          /* Dev section: only here, in the watchdog's own thread, never in the game's */
 			static uint32_t beatAt;
 			if (cfg.dev_beat && now - beatAt >= 2000) {
-				/* free memory: the heap malloc takes from (the system's MEM2 heap gives it all away, so it reads 0) */
-				static MEMHeapHandle heap;
-				if (!heap) { void *p = malloc(16); if (p) { heap = MEMFindContainHeap(p); free(p); } }
+				/* memory: what malloc has given out (its heap is newlib's, inside a block wut takes from MEM2 at the
+				 * start, so neither MEM2 nor that block shows how full it is) */
+				struct mallinfo mi = mallinfo();
 				unsigned cyc = 0, pc = wiiustation_ps1_state(&cyc);
 				beatAt = now;
-				wlog("beat %us frames %u stage: %s; PS1 pc=%08x cycle=%u; heap free %u KB", (unsigned)(now / 1000), wdFrames, wdStage, pc, cyc,
-				     heap ? (unsigned)(MEMGetTotalFreeSizeForExpHeap(heap) >> 10) : 0u);
+				wlog("beat %us frames %u stage: %s; PS1 pc=%08x cycle=%u; malloc in use %u KB", (unsigned)(now / 1000), wdFrames, wdStage, pc, cyc,
+				     (unsigned)(mi.uordblks >> 10));
 			}
 			if (cfg.dev_livelog) wlog_checkpoint();
 		}
