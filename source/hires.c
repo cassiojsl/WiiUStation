@@ -177,29 +177,45 @@ static void mark_area(void)
 		for (int tx = x1 >> 6; tx <= x2 >> 6; tx++) drawn[(tx & 15) | (ty & 31) << 4] = 1;
 }
 
+/* writes to the copy mark only the pieces whose content really changed (many games write the same images and
+ * palettes again every frame: their textures are not decoded again for it) */
+static uint8_t chg[TILES];
+static int chgList[TILES], nchg;
+
+static inline void put_px(int x, int y, uint16_t v)
+{
+	uint16_t *d = &shadow[(y & 511) * 1024 + (x & 1023)];
+	if (*d == v) return;
+	*d = v;
+	int t = tile(x & 1023, y & 511);
+	if (!chg[t]) { chg[t] = 1; chgList[nchg++] = t; }
+}
+
+static void bump_changed(void)
+{
+	if (!nchg) return;
+	counter++;
+	for (int k = 0; k < nchg; k++) { ver[chgList[k]] = counter; chg[chgList[k]] = 0; }
+	nchg = 0;
+}
+
 static void shadow_upload(int x, int y, int w, int h, const uint8_t *px)
 {
-	for (int j = 0; j < h; j++) {
-		uint16_t *row = shadow + ((y + j) & 511) * 1024;
+	for (int j = 0; j < h; j++)
 		for (int i = 0; i < w; i++) {
 			const uint8_t *p = px + (j * w + i) * 2;
-			row[(x + i) & 1023] = SDL_SwapLE16((uint16_t)(p[0] | p[1] << 8));
+			put_px(x + i, y + j, SDL_SwapLE16((uint16_t)(p[0] | p[1] << 8)));
 		}
-	}
-	bump(x, y, w, h);
-	if (x + w > 1024) bump(0, y, x + w - 1024, h);
-	if (y + h > 512) bump(x, 0, w, y + h - 512);
+	bump_changed();
 }
 
 static void shadow_fill(int x, int y, int w, int h, uint32_t c)
 {
 	unsigned r = (c & 0xff) >> 3, g = (c >> 8 & 0xff) >> 3, b = (c >> 16 & 0xff) >> 3;
 	uint16_t v = SDL_SwapLE16((uint16_t)(r | g << 5 | b << 10));
-	for (int j = 0; j < h; j++) {
-		uint16_t *row = shadow + ((y + j) & 511) * 1024;
-		for (int i = 0; i < w; i++) row[(x + i) & 1023] = v;
-	}
-	bump(x, y, w, h);
+	for (int j = 0; j < h; j++)
+		for (int i = 0; i < w; i++) put_px(x + i, y + j, v);
+	bump_changed();
 }
 
 static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
@@ -207,11 +223,10 @@ static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
 	static uint16_t line_[1024];
 	for (int j = 0; j < h; j++) {
 		const uint16_t *s = shadow + ((sy + j) & 511) * 1024;
-		uint16_t *d = shadow + ((dy + j) & 511) * 1024;
 		for (int i = 0; i < w; i++) line_[i] = s[(sx + i) & 1023];
-		for (int i = 0; i < w; i++) d[(dx + i) & 1023] = line_[i];
+		for (int i = 0; i < w; i++) put_px(dx + i, dy + j, line_[i]);
 	}
-	bump(dx, dy, w, h);
+	bump_changed();
 }
 
 /* ---- what the first pass hands to the second ---- */
@@ -821,6 +836,9 @@ static void rect(int x, int y, int w, int h, uint32_t c, int semi)
 	add(NULL, semi_blend(semi), v, 4);
 }
 
+static SDL_Color over[4];
+static int anyOver;
+
 /* textured triangles/quads (nv 3 or 4) and rectangles, tex_coord in page texels: two draws when semi-transparent */
 static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 {
@@ -851,7 +869,13 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 		w[i].tex_coord.x = (v[i].tex_coord.x + t.du) / (float)ATL;
 		w[i].tex_coord.y = (v[i].tex_coord.y + t.dv) / (float)ATL;
 	}
-	if (t.t) add(t.t, B_BLEND, w, nv);
+	if (t.t) {
+		add(t.t, B_BLEND, w, nv);
+		if (anyOver) {                                       /* brighter than the texture: the rest added */
+			for (int i = 0; i < nv; i++) w[i].color = over[i];
+			add(t.t, B_ADD, w, nv);
+		}
+	}
 	if (!semi) return;
 	t = tq_pop();
 	if (!t.t) return;
@@ -865,11 +889,20 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 	add(t.t, semi_blend(1), w, nv);
 }
 
-static SDL_Color tcol(uint32_t c, int raw)
+/* the texture times the colour / 128: up to twice as bright.  The GPU's colour goes up to 1, the part above it
+ * (over[]) is added by a second draw */
+
+static SDL_Color tcol(uint32_t c, int raw, int i)
 {
-	if (raw) { SDL_Color k = { 255, 255, 255, 255 }; return k; }
+	SDL_Color o = { 0, 0, 0, 255 };
+	if (raw) { SDL_Color k = { 255, 255, 255, 255 }; over[i] = o; return k; }
 	unsigned r = (c & 0xff) * 2, g = (c >> 8 & 0xff) * 2, b = (c >> 16 & 0xff) * 2;
 	SDL_Color k = { (Uint8)(r > 255 ? 255 : r), (Uint8)(g > 255 ? 255 : g), (Uint8)(b > 255 ? 255 : b), 255 };
+	o.r = (Uint8)(r > 255 ? r - 255 : 0);
+	o.g = (Uint8)(g > 255 ? g - 255 : 0);
+	o.b = (Uint8)(b > 255 ? b - 255 : 0);
+	if (o.r | o.g | o.b) anyOver = 1;
+	over[i] = o;
 	return k;
 }
 
@@ -880,13 +913,14 @@ static void tpoly(const uint32_t *w, int cmd)
 	uint32_t clut = le32(w[2]) >> 16, tp = (le32(w[2 + stride]) >> 16) & 0x1ff;
 	ex[1] = (ex[1] & ~0x1ffu) | tp;
 	SDL_Vertex v[4];
+	anyOver = 0;
 	for (int i = 0; i < nv; i++) {
 		int at = 1 + i * stride;
 		uint32_t c = le32(w[gour && i ? at - 1 : 0]) & 0xffffff;
 		uint32_t p = le32(w[at]), t = le32(w[at + 1]);
 		v[i].position.x = vx(p);
 		v[i].position.y = vy(p);
-		v[i].color = tcol(c, raw);
+		v[i].color = tcol(c, raw, i);
 		v[i].tex_coord.x = (float)(t & 0xff);
 		v[i].tex_coord.y = (float)((t >> 8) & 0xff);
 	}
@@ -896,7 +930,9 @@ static void tpoly(const uint32_t *w, int cmd)
 static void trect(int x, int y, int w, int h, uint32_t c, uint32_t uvclut, int cmd)
 {
 	if (w <= 0 || h <= 0) return;
-	SDL_Color k = tcol(c, cmd & 1);
+	anyOver = 0;
+	SDL_Color k = tcol(c, cmd & 1, 0);
+	over[1] = over[2] = over[3] = over[0];
 	float x0 = (float)(x + offx()) * SCALE, y0 = (float)(y + offy()) * SCALE;
 	float x1 = x0 + w * SCALE, y1 = y0 + h * SCALE;
 	float u0 = (float)(uvclut & 0xff), v0 = (float)((uvclut >> 8) & 0xff);
