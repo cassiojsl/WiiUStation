@@ -4684,20 +4684,87 @@ static int slot_picker(int save)
 /* ------------------------------------------------------------------------ */
 /* cheats                                                                   */
 /* ------------------------------------------------------------------------ */
-/* Lazy icons: at most one picture is read from the card per frame, and only for the rows on screen; a file
- * that is not there yet (still downloading) is looked for again a second later. */
+/* Lazy icons: one picture at a time is read from the card, by a thread of its own (the card is slow while the
+ * icons are being downloaded and written to it: the menu does not wait for it), and only for the rows on screen;
+ * a file that is not there yet (still downloading) is looked for again a second later. */
+static SDL_Thread *ilThread;
+static SDL_mutex *ilMx;
+static SDL_cond *ilCv;
+static char ilPath[256];
+static int ilState, ilKey;                      /* 0 free, 1 asked, 2 read (ilSurf, NULL if not there) */
+static const void *ilOwner;
+static SDL_Surface *ilSurf;
+
+static int icon_loader(void *ud)
+{
+	(void)ud;
+	char p[256];
+	for (;;) {
+		SDL_LockMutex(ilMx);
+		while (ilState != 1) SDL_CondWait(ilCv, ilMx);
+		snprintf(p, sizeof(p), "%s", ilPath);
+		SDL_UnlockMutex(ilMx);
+		SDL_Surface *sf = IMG_Load(p);
+		SDL_LockMutex(ilMx);
+		ilSurf = sf;
+		ilState = 2;
+		SDL_UnlockMutex(ilMx);
+	}
+	return 0;
+}
+
 static void lazy_icon(SDL_Texture **ic, uint32_t *tried, const int *ord, int first, int count, int n,
                       const char *(*path)(const void *list, int k), const void *list)
 {
+	if (!ilThread) {
+		ilMx = SDL_CreateMutex();
+		ilCv = SDL_CreateCond();
+		if (ilMx && ilCv) ilThread = SDL_CreateThread(icon_loader, "icons", NULL);
+	}
+	if (!ilThread) {                            /* no thread: read here, as before */
+		uint32_t now = SDL_GetTicks();
+		for (int i = first < 0 ? 0 : first; i < first + count && i < n; i++) {
+			int k = ord[i];
+			const char *p = path(list, k);
+			if (ic[k] || !p || !p[0] || (tried[k] && now - tried[k] < 1000)) continue;
+			tried[k] = now ? now : 1;
+			SDL_Surface *sf = IMG_Load(p);
+			if (sf) { ic[k] = SDL_CreateTextureFromSurface(R, sf); SDL_FreeSurface(sf); }
+			return;
+		}
+		return;
+	}
+	SDL_LockMutex(ilMx);
+	int st = ilState;
+	SDL_Surface *sf = st == 2 ? ilSurf : NULL;
+	SDL_UnlockMutex(ilMx);
+	if (st == 1) return;                        /* still reading */
+	if (st == 2) {                              /* a picture read: still the one this list wants? */
+		int k = ilKey;
+		if (sf && ilOwner == (const void *)ic && k < n && !ic[k]) {
+			const char *p = path(list, k);
+			if (p && !strcmp(p, ilPath)) ic[k] = SDL_CreateTextureFromSurface(R, sf);
+		}
+		if (sf) SDL_FreeSurface(sf);
+		SDL_LockMutex(ilMx);
+		ilSurf = NULL;
+		ilState = 0;
+		SDL_UnlockMutex(ilMx);
+	}
 	uint32_t now = SDL_GetTicks();
 	for (int i = first < 0 ? 0 : first; i < first + count && i < n; i++) {
 		int k = ord[i];
 		const char *p = path(list, k);
 		if (ic[k] || !p || !p[0] || (tried[k] && now - tried[k] < 1000)) continue;
 		tried[k] = now ? now : 1;
-		SDL_Surface *sf = IMG_Load(p);
-		if (sf) { ic[k] = SDL_CreateTextureFromSurface(R, sf); SDL_FreeSurface(sf); }
-		return;                                 /* one per frame */
+		SDL_LockMutex(ilMx);
+		snprintf(ilPath, sizeof(ilPath), "%s", p);
+		ilKey = k;
+		ilOwner = ic;
+		ilState = 1;
+		SDL_CondSignal(ilCv);
+		SDL_UnlockMutex(ilMx);
+		return;
 	}
 }
 static const char *ach_icon_path(const void *l, int k) { return ((const ra_ach_t *)l)[k].icon; }
