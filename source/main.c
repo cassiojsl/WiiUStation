@@ -2159,6 +2159,9 @@ static void do_action(int a, int *ffToggle, int *paused)
 		video_osd(m);
 		break;
 	case HK_SHOT:
+#ifdef WIIU_DEV
+		hires_dump_request();       /* Dev build: the screenshot hotkey also writes the VRAM comparison (2x on) */
+#endif
 		video_osd(emu_screenshot() ? tr("Screenshot saved to WiiUStation/screenshots.")
 		                           : tr("Could not save the screenshot."));
 		break;
