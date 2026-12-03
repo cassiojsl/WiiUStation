@@ -309,7 +309,7 @@ static void up_add_vram(void)
 }
 
 /* ---- texture atlases: square pieces of 16..256 texels, handed out by halving (buddy) ---- */
-#define NATLAS 4
+#define NATLAS 12                      /* made as needed: 4 MB each, 48 MB at most (Vigilante 8 needs more than 16 MB) */
 #define ATL 1024
 #define LEVELS 7                       /* 1024, 512, 256, 128, 64, 32, 16 */
 static SDL_Texture *atlas[NATLAS];
