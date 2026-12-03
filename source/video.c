@@ -359,7 +359,8 @@ void video_osd(const char *msg)
 static void fill_rrect(int x, int y, int w, int h, int r, SDL_Color c);
 /* a card with an icon over the picture (an achievement was earned) */
 static struct { char title[96], line[160], icon[192]; uint32_t start, until; SDL_Texture *tex; int triedAt;
-                SDL_Texture *txt[2]; int txtW[2], txtH[2], txtReady; } toast;   /* txt: the two lines, made once (not every frame) */
+                SDL_Texture *txt[2]; int txtW[2], txtH[2], txtReady;
+                int waiting, chime; uint32_t waitUntil; char osd[200]; } toast;   /* waiting: for its icon */   /* txt: the two lines, made once (not every frame) */
 
 /* the toast's text area and the marquee timing: pause, scroll at 70 px/s, pause */
 #define TOAST_W 600
@@ -367,15 +368,10 @@ static struct { char title[96], line[160], icon[192]; uint32_t start, until; SDL
 #define MQ_HOLD 1200
 #define MQ_SPEED 70
 
-void video_toast(const char *title, const char *line, const char *icon)
+/* the card goes on screen: with its icon, or without it if the icon did not come in time */
+static void toast_show(void)
 {
-	snprintf(toast.title, sizeof(toast.title), "%s", title ? title : "");
-	snprintf(toast.line, sizeof(toast.line), "%s", line ? line : "");
-	snprintf(toast.icon, sizeof(toast.icon), "%s", icon ? icon : "");
-	if (toast.tex) { SDL_DestroyTexture(toast.tex); toast.tex = NULL; }
-	for (int i = 0; i < 2; i++) if (toast.txt[i]) { SDL_DestroyTexture(toast.txt[i]); toast.txt[i] = NULL; }
-	toast.txtReady = 0;
-	toast.triedAt = 0;
+	toast.waiting = 0;
 	toast.start = SDL_GetTicks();
 	/* long enough for a text that does not fit to scroll to its end once */
 	uint32_t need = 6000;
@@ -388,22 +384,53 @@ void video_toast(const char *title, const char *line, const char *icon)
 		}
 	}
 	toast.until = toast.start + need;
+	if (toast.chime) audio_ach_chime();
+	if (toast.osd[0]) video_osd(toast.osd);
 }
 
-static int toast_active(void) { return toast.title[0] && SDL_GetTicks() < toast.until; }
+/* a card; with an icon it waits for it (at most 4 s: it may still be downloading), and so do its sound and its line */
+void video_ach_toast(const char *title, const char *line, const char *icon, int chime, const char *osd)
+{
+	snprintf(toast.title, sizeof(toast.title), "%s", title ? title : "");
+	snprintf(toast.line, sizeof(toast.line), "%s", line ? line : "");
+	snprintf(toast.icon, sizeof(toast.icon), "%s", icon ? icon : "");
+	snprintf(toast.osd, sizeof(toast.osd), "%s", osd ? osd : "");
+	toast.chime = chime;
+	if (toast.tex) { SDL_DestroyTexture(toast.tex); toast.tex = NULL; }
+	for (int i = 0; i < 2; i++) if (toast.txt[i]) { SDL_DestroyTexture(toast.txt[i]); toast.txt[i] = NULL; }
+	toast.txtReady = 0;
+	toast.triedAt = 0;
+	if (toast.icon[0]) {
+		toast.waiting = 1;
+		toast.waitUntil = SDL_GetTicks() + 4000;
+	} else {
+		toast_show();
+	}
+}
+
+void video_toast(const char *title, const char *line, const char *icon) { video_ach_toast(title, line, icon, 0, NULL); }
+
+static int toast_active(void) { return toast.title[0] && (toast.waiting || SDL_GetTicks() < toast.until); }
 
 static void draw_toast(void)
 {
 	if (!toast_active() || !osdFont) return;
 	uint32_t now = SDL_GetTicks();
-	/* the icon may still be downloading: look again every half second */
-	if (!toast.tex && toast.icon[0] && now - (uint32_t)toast.triedAt > 500) {
+	/* the icon may still be downloading: look again (often while the card waits for it) */
+	if (!toast.tex && toast.icon[0] && now - (uint32_t)toast.triedAt > (toast.waiting ? 150u : 500u)) {
 		struct stat st;
 		toast.triedAt = (int)now;
-		if (stat(toast.icon, &st) == 0 && st.st_size > 0) {
+		SDL_Surface *ms = (SDL_Surface *)ra_icon_from_memory(toast.icon);   /* fetched while the game runs */
+		if (ms) { toast.tex = SDL_CreateTextureFromSurface(renderer, ms); SDL_FreeSurface(ms); }
+		else if (stat(toast.icon, &st) == 0 && st.st_size > 0) {
 			SDL_Surface *sf = IMG_Load(toast.icon);
 			if (sf) { toast.tex = SDL_CreateTextureFromSurface(renderer, sf); SDL_FreeSurface(sf); }
 		}
+	}
+	if (toast.waiting) {
+		if (!toast.tex && (int32_t)(now - toast.waitUntil) < 0) return;   /* not on screen yet */
+		toast_show();
+		now = SDL_GetTicks();
 	}
 	const int x = 36, h = 104, y = 720 - 36 - h, w = TOAST_W, pad = 16, ic = 72;
 	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);

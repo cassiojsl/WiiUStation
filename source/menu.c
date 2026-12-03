@@ -776,7 +776,7 @@ static int draw_header(const char *title, int showBack)
 }
 
 /* centred text broken into lines of at most maxw pixels (at spaces) */
-static void text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL_Color c)
+static int text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL_Color c)
 {
 	char buf[512], line[512];
 	snprintf(buf, sizeof(buf), "%s", tr(str));
@@ -800,6 +800,7 @@ static void text_wrap(TTF_Font *f, int cx, int y, int maxw, const char *str, SDL
 		p += best;
 		while (*p == ' ') p++;
 	}
+	return y;
 }
 
 /* a second line of information in the header, between the Back button and
@@ -2477,6 +2478,9 @@ static int pick_games_folder(void);
 static int pick_usb_folder(void);
 static int pick_games_setup(void);
 static int ask_reset(void);
+#ifdef WIIU_DEV
+static void dev_screen(void);
+#endif
 static int softcore_notice(void);
 static int gamesChecked;
 static void text_screen(const char *title, const char *src, const char *emptyMsg);
@@ -2486,13 +2490,21 @@ static void settings(void)
 	if (!usbfs_mounted()) usbfs_mount();       /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
 	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_RES2X, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_AIMX, S_AIMY,
-	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV, S_RETRO, S_RESET, S_UPDATE, S_COUNT };
+	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV,
+#ifdef WIIU_DEV
+	       S_DEV,
+#endif
+	       S_RETRO, S_RESET, S_UPDATE, S_COUNT };
 	static const char *allLabels[S_COUNT] = {
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
 		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen",
 		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "2x resolution (experimental)", "Player 1 controller", "Aim with GamePad motion",
 		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
-		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...", "RetroAchievements...", "Reset all settings...", "Check for updates"
+		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...",
+#ifdef WIIU_DEV
+		"Dev...",
+#endif
+		"RetroAchievements...", "Reset all settings...", "Check for updates"
 	};
 	/* shown in the footer for the selected option */
 	static const char *allHelp[S_COUNT] = {
@@ -2548,6 +2560,9 @@ static void settings(void)
 		"Shows the PlayStation logo when a game starts (needs a real BIOS).",
 		"Applies the fixes that some known games need.",
 		"More options: threads, speed, sound, compatibility and GPU fixes.",
+#ifdef WIIU_DEV
+		"Development build only: log and diagnostic tools for finding crashes, freezes and slowdowns.",
+#endif
 		"Log in to RetroAchievements to earn achievements in your games.",
 		"Puts every setting back to its default. The games folder is kept. Asks first.",
 		"Looks for a new version of WiiUStation on GitHub.",
@@ -2574,6 +2589,9 @@ static void settings(void)
 			if (loaded && i > S_SCOPE && i < S_CORE) continue;
 			/* about the emulator, not the game: only in the home screen's Settings */
 			if (loaded && (i == S_BIOSCHECK || i == S_AUTOFIX || i == S_UPDATE || i == S_RETRO || i == S_RESET)) continue;
+#ifdef WIIU_DEV
+			if (i == S_DEV && (loaded || game)) continue;
+#endif
 			/* app-wide options are hidden while editing one game's settings */
 			if (game && (i == S_GAMES || i == S_SRC || i == S_GAMESUSB || i == S_VIEW || i == S_COVERS || i == S_RESUME || i == S_BGANIM ||
 			             i == S_FFWD || i == S_LANG || i == S_HOTKEYS || i == S_SFX || i == S_MUSIC || i == S_UPDATE ||
@@ -2637,6 +2655,15 @@ static void settings(void)
 			case S_AUTOSTART: values[k] = cfg.autostart ? "On" : "Off"; break;
 			case S_AUTOFIX: values[k] = cfg.autofix ? "On" : "Off"; break;
 			case S_UPDATE: values[k] = app_version(); break;
+#ifdef WIIU_DEV
+			case S_DEV: {
+				static char devStr[24];
+				int on = cfg.dev_livelog + cfg.dev_beat + cfg.dev_slow + cfg.dev_threads;
+				snprintf(devStr, sizeof(devStr), on ? "%d on" : "Off", on);
+				values[k] = devStr;
+				break;
+			}
+#endif
 			case S_RETRO:  values[k] = ra_logged_in() ? ra_user() : "Off"; break;
 			case S_RESUME: values[k] = cfg.resume ? "Ask" : "Off"; break;
 			case S_CORE:   values[k] = cfg.dynarec ? "Lightrec" : "Interpreter"; break;
@@ -2896,6 +2923,9 @@ static void settings(void)
 		case S_BIOS:   cfg.bios_hle = !cfg.bios_hle; status("Applies the next time a game is loaded."); break;
 		case S_LOGO:   cfg.bootlogo = !cfg.bootlogo; break;
 		case S_ADV:    advanced(); transition(); break;
+#ifdef WIIU_DEV
+		case S_DEV:    dev_screen(); transition(); break;
+#endif
 		case S_RETRO:  retro_screen(); transition(); break;
 		case S_RESET:
 			if (ask_reset()) {
@@ -2909,6 +2939,47 @@ static void settings(void)
 		}
 	}
 }
+
+#ifdef WIIU_DEV
+/* The Dev section (development builds only, make DEV=1). Every option is off by default and does its work in
+ * the watchdog thread or in the log, never in the game's own threads; all of it goes to log.txt. */
+static void dev_screen(void)
+{
+	static const char *labels[4] = { "Live log", "Beat", "Slowdown report", "Thread report" };
+	static const char *help[4] = {
+		"Writes the log to the card every second during a game, so a freeze that takes the whole console still leaves its last lines. Can cost a little speed.",
+		"A line every 2 seconds with the frame count, what the game loop was doing, the PS1 state and the free memory. Needs the live log to survive a freeze.",
+		"No limit on the slow lines, more detail in them, and a line for every frame that took more than two frames' time.",
+		"When the watchdog finds the game stuck, also lists where every thread of the app is.",
+	};
+	int *val[4] = { &cfg.dev_livelog, &cfg.dev_beat, &cfg.dev_slow, &cfg.dev_threads };
+	const char *values[4];
+	list_t L = { 1, 0 };
+	transition();
+	for (;;) {
+		for (int i = 0; i < 4; i++) values[i] = *val[i] ? "On" : "Off";
+		poll_touch();
+		uint32_t b = poll_buttons();
+		int dir = 0;
+		if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : 3;
+		if (b & WIIU_BTN_DOWN) L.sel = L.sel < 3 ? L.sel + 1 : 0;
+		if (b & (WIIU_BTN_RIGHT | WIIU_BTN_A)) dir = 1;
+		if (b & WIIU_BTN_LEFT) dir = -1;
+
+		draw_background();
+		int back = draw_header("Dev", 1);
+		int arrow = 0;
+		int t = list_run(&L, labels, values, 4, 1, &arrow, NULL);
+		if (t >= 0) dir = 1;
+		if (arrow) dir = arrow;
+		draw_footer(help[L.sel]);
+		present();
+
+		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
+		if (dir) *val[L.sel] = !*val[L.sel];
+	}
+}
+#endif
 
 static void advanced(void)
 {
@@ -3029,7 +3100,7 @@ static void credits(void)
 		"Mozilla CA certificate store (certifi)",
 		"",
 		"#Content",
-		"Game covers  -  xlenore/psx-covers",
+		"Game covers  -  cassiojsl/psx-covers",
 		"Game bezels  -  The Bezel Project (bezelproject-PSX)",
 		"Game details  -  libretro-database / PSX Data Center (CC BY-SA 4.0)",
 		"",
@@ -4689,20 +4760,89 @@ static int slot_picker(int save)
 /* ------------------------------------------------------------------------ */
 /* cheats                                                                   */
 /* ------------------------------------------------------------------------ */
-/* Lazy icons: at most one picture is read from the card per frame, and only for the rows on screen; a file
- * that is not there yet (still downloading) is looked for again a second later. */
+/* Lazy icons: one picture at a time is read from the card, by a thread of its own (the card is slow while the
+ * icons are being downloaded and written to it: the menu does not wait for it), and only for the rows on screen;
+ * a file that is not there yet (still downloading) is looked for again a second later. */
+static SDL_Thread *ilThread;
+static SDL_mutex *ilMx;
+static SDL_cond *ilCv;
+static char ilPath[256];
+static int ilState, ilKey;                      /* 0 free, 1 asked, 2 read (ilSurf, NULL if not there) */
+static const void *ilOwner;
+static SDL_Surface *ilSurf;
+
+static int icon_loader(void *ud)
+{
+	(void)ud;
+	char p[256];
+	for (;;) {
+		SDL_LockMutex(ilMx);
+		while (ilState != 1) SDL_CondWait(ilCv, ilMx);
+		snprintf(p, sizeof(p), "%s", ilPath);
+		SDL_UnlockMutex(ilMx);
+		SDL_Surface *sf = IMG_Load(p);
+		SDL_LockMutex(ilMx);
+		ilSurf = sf;
+		ilState = 2;
+		SDL_UnlockMutex(ilMx);
+	}
+	return 0;
+}
+
 static void lazy_icon(SDL_Texture **ic, uint32_t *tried, const int *ord, int first, int count, int n,
                       const char *(*path)(const void *list, int k), const void *list)
 {
+	ra_icons_shown();
+	if (!ilThread) {
+		ilMx = SDL_CreateMutex();
+		ilCv = SDL_CreateCond();
+		if (ilMx && ilCv) ilThread = SDL_CreateThread(icon_loader, "icons", NULL);
+	}
+	if (!ilThread) {                            /* no thread: read here, as before */
+		uint32_t now = SDL_GetTicks();
+		for (int i = first < 0 ? 0 : first; i < first + count && i < n; i++) {
+			int k = ord[i];
+			const char *p = path(list, k);
+			if (ic[k] || !p || !p[0] || (tried[k] && now - tried[k] < 1000)) continue;
+			tried[k] = now ? now : 1;
+			SDL_Surface *sf = IMG_Load(p);
+			if (sf) { ic[k] = SDL_CreateTextureFromSurface(R, sf); SDL_FreeSurface(sf); }
+			return;
+		}
+		return;
+	}
+	SDL_LockMutex(ilMx);
+	int st = ilState;
+	SDL_Surface *sf = st == 2 ? ilSurf : NULL;
+	SDL_UnlockMutex(ilMx);
+	if (st == 1) return;                        /* still reading */
+	if (st == 2) {                              /* a picture read: still the one this list wants? */
+		int k = ilKey;
+		if (sf && ilOwner == (const void *)ic && k < n && !ic[k]) {
+			const char *p = path(list, k);
+			if (p && !strcmp(p, ilPath)) ic[k] = SDL_CreateTextureFromSurface(R, sf);
+		}
+		if (!sf) ra_icon_needed(ilPath);           /* not downloaded yet: before the others */
+		if (sf) SDL_FreeSurface(sf);
+		SDL_LockMutex(ilMx);
+		ilSurf = NULL;
+		ilState = 0;
+		SDL_UnlockMutex(ilMx);
+	}
 	uint32_t now = SDL_GetTicks();
 	for (int i = first < 0 ? 0 : first; i < first + count && i < n; i++) {
 		int k = ord[i];
 		const char *p = path(list, k);
 		if (ic[k] || !p || !p[0] || (tried[k] && now - tried[k] < 1000)) continue;
 		tried[k] = now ? now : 1;
-		SDL_Surface *sf = IMG_Load(p);
-		if (sf) { ic[k] = SDL_CreateTextureFromSurface(R, sf); SDL_FreeSurface(sf); }
-		return;                                 /* one per frame */
+		SDL_LockMutex(ilMx);
+		snprintf(ilPath, sizeof(ilPath), "%s", p);
+		ilKey = k;
+		ilOwner = ic;
+		ilState = 1;
+		SDL_CondSignal(ilCv);
+		SDL_UnlockMutex(ilMx);
+		return;
 	}
 }
 static const char *ach_icon_path(const void *l, int k) { return ((const ra_ach_t *)l)[k].icon; }
@@ -5146,19 +5286,16 @@ static int softcore_notice(void)
 	T.down = T.tapped = 0;
 	transition();
 	for (;;) {
-		SDL_Rect ok = { 640 - 130, 430, 260, 70 };
+		SDL_Rect ok = { 640 - 130, 470, 260, 70 };
 		poll_touch();
 		uint32_t b = poll_buttons();
 		draw_background();
 		draw_header(NULL, 0);
 		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
-		rrect(140, 200, 1000, 330, 26, card, 240);
-		text(fontTitle, 640, 262, "Softcore only", WHITE, 1);
-		char l1[200], l2[200];
-		fit_text(fontSmall, tr("WiiUStation supports only softcore achievements: hardcore mode is not available."), 920, l1, sizeof(l1));
-		fit_text(fontSmall, tr("Save states and cheats keep working, and your unlocks count as softcore."), 920, l2, sizeof(l2));
-		text(fontSmall, 640, 325, l1, GREY, 1);
-		text(fontSmall, 640, 362, l2, GREY, 1);
+		rrect(140, 170, 1000, 400, 26, card, 240);
+		text(fontTitle, 640, 230, "Softcore only", WHITE, 1);
+		int y = text_wrap(fontSmall, 640, 295, 900, "WiiUStation supports only softcore achievements: hardcore mode is not available.", GREY);
+		text_wrap(fontSmall, 640, y + 12, 900, "Save states and cheats keep working, and your unlocks count as softcore.", GREY);
 		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
 		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
 		present();

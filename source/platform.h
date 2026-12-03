@@ -100,6 +100,12 @@ typedef struct {
 	int multitap;       /* 4 players on port 1 */
 	int tex565;         /* 16-bit picture sent to the screen without converting it */
 	int hires_test;     /* experimental: 2x picture drawn by the GPU (off by default) */
+#ifdef WIIU_DEV        /* development build only (make DEV=1): the Dev section of Settings */
+	int dev_livelog;    /* write the game's log lines to the card every second, not when the game closes */
+	int dev_beat;       /* a line every 2 s: frames, stage, PS1 state, memory (needs the live log to survive a freeze) */
+	int dev_slow;       /* no limit on the "slow" lines, plus a line for every frame that took too long */
+	int dev_threads;    /* when the watchdog reports a freeze, also where every thread is */
+#endif
 	int menumusic;      /* soft background music in the menus */
 	int hires_fast;     /* 640x480 frames: 0 full, 1 half the lines when slow (auto), 2 always */
 	int p1first;        /* player 1: 0 the GamePad (when on), 1 the first Pro/Classic/Wii Remote */
@@ -160,7 +166,8 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch);
 void video_draw_game(int dim);
 void video_present(void);
 void video_osd(const char *msg);
-void video_toast(const char *title, const char *line, const char *icon);   /* a card with an icon (an achievement), on the picture for a few seconds */
+void video_toast(const char *title, const char *line, const char *icon);
+void video_ach_toast(const char *title, const char *line, const char *icon, int chime, const char *osd);   /* shown with its icon, sound and line once the icon is there (4 s at most) */   /* a card with an icon (an achievement), on the picture for a few seconds */
 void video_set_fps(int fps, int target);  /* shown when Show FPS is on */
 void video_set_game_id(const char *id);
 /* screen point (1280x720) -> game frame, -32767..32767; 0 when outside the picture */
@@ -325,6 +332,9 @@ const char *update_error(void);
 void wlog(const char *fmt, ...);        /* log.txt */
 void wlog_init(void);
 void wlog_activity(const char *what);   /* kept for the next start if the app dies */
+#ifdef WIIU_DEV
+void wlog_checkpoint(void);              /* writes the lines held while a game runs (they stay held) */
+#endif
 void wlog_hold(int on);                 /* 1: log lines wait in memory (a game runs), 0: written now */
 int  emu_running_now(void);             /* a game is running (frames in the last half second) */
 void audio_take_stats(unsigned *underruns, unsigned *drops);
@@ -353,6 +363,9 @@ void ra_game_summary(unsigned *unlocked, unsigned *total, unsigned *ptsUnlocked,
 /* the player's progress in every PlayStation game (home screen): fetched in the background */
 typedef struct { unsigned id, total, unlocked; char title[96]; char icon[192]; } ra_prog_t;
 void ra_progress_fetch(void);
+void ra_icon_needed(const char *path);   /* shown now but not on the card: downloaded next */
+void *ra_icon_from_memory(const char *path);   /* an icon fetched while the game ran (SDL_Surface *), or NULL */
+void ra_icons_shown(void);          /* an achievements screen shows icons now: they are downloaded only then */
 int  ra_progress_state(void);         /* 0 nothing asked, 1 loading, 2 ready, -1 failed */
 const char *ra_progress_error(void);
 int  ra_progress_get(const ra_prog_t **out);

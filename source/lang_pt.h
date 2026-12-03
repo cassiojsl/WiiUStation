@@ -273,7 +273,7 @@
 { "Game ID (e.g. SLUS-00594)", "ID do jogo (ex.: SLUS-00594)" },
 { "Game ID saved. The cover is downloaded in the background.", "ID salvo. A capa é baixada em segundo plano." },
 { "Game bezel", "Moldura do jogo" },
-{ "Game covers  -  xlenore/psx-covers", "Capas dos jogos  -  xlenore/psx-covers" },
+{ "Game covers  -  cassiojsl/psx-covers", "Capas dos jogos  -  cassiojsl/psx-covers" },
 { "Game details", "Detalhes do jogo" },
 { "Game details downloaded.", "Detalhes dos jogos baixados." },
 { "Game list", "Lista de jogos" },

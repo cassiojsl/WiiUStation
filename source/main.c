@@ -15,6 +15,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <coreinit/exception.h>
+#ifdef WIIU_DEV
+#include <coreinit/memheap.h>
+#include <coreinit/memexpheap.h>
+#endif
 #include <coreinit/memorymap.h>
 #include <coreinit/memdefaultheap.h>
 #include <coreinit/debug.h>
@@ -141,6 +145,12 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "menumusic",  &cfg.menumusic,  0, 1 },
 	{ "tex565",     &cfg.tex565,     0, 1 },
 	{ "hires_test", &cfg.hires_test, 0, 1 },
+#ifdef WIIU_DEV
+	{ "dev_livelog", &cfg.dev_livelog, 0, 1 },
+	{ "dev_beat",    &cfg.dev_beat,    0, 1 },
+	{ "dev_slow",    &cfg.dev_slow,    0, 1 },
+	{ "dev_threads", &cfg.dev_threads, 0, 1 },
+#endif
 	{ "p1first",    &cfg.p1first,    0, 1 },
 	{ "pointer",    &cfg.pointer,    0, 2 },
 	{ "region",     &cfg.region,     0, 2 },
@@ -340,7 +350,7 @@ const char *emu_autofix_name(void)
 static int global_only(const char *k)
 {
 	return !strcmp(k, "view") || !strcmp(k, "cover3d") || !strcmp(k, "menusfx") || !strcmp(k, "theme") || !strcmp(k, "autostart") || !strcmp(k, "autofix") || !strcmp(k, "sort") || !strcmp(k, "regionf") || !strcmp(k, "lang") || !strncmp(k, "hk", 2) || !strcmp(k, "games_dir") || !strcmp(k, "games_dir_usb") || !strcmp(k, "games_src") || !strcmp(k, "games_chosen") || !strcmp(k, "gpu_thread") ||
-	       !strcmp(k, "spu_thread") || !strcmp(k, "resume") || !strcmp(k, "ffwd") || !strcmp(k, "pointer") || !strcmp(k, "tex565") || !strcmp(k, "menumusic");
+	       !strcmp(k, "spu_thread") || !strcmp(k, "resume") || !strcmp(k, "ffwd") || !strcmp(k, "pointer") || !strcmp(k, "tex565") || !strcmp(k, "menumusic") || !strncmp(k, "dev_", 4);
 }
 
 #define GAMECFG_DIR WIIU_APP_DIR "/gamesettings"
@@ -2280,6 +2290,38 @@ static void exc_show(char lines[][64], int n)
 	}
 }
 
+#ifdef WIIU_DEV
+/* dev build: where every thread of the app is. A thread that is running has the registers of the last time it was
+ * switched out, so its pc can be old; the ones waiting (the usual cause of a freeze) are exact. */
+static void dev_dump_threads(void)
+{
+	OSThread *t0 = OSGetCurrentThread(), *t = t0;
+	wlog("threads (a running one shows where it was last switched out):");
+	for (int i = 0; i < 64 && t && OSEffectiveToPhysical((uint32_t)(uintptr_t)t); i++) {
+		const char *nm = OSGetThreadName(t);
+		char sym[96] = "";
+		unsigned pc = t->context.srr0, lr = t->context.lr, sp = t->context.gpr[1];
+		OSGetSymbolName(pc, sym, sizeof(sym) - 1);
+		wlog("  '%s' cpu-mask %x prio %d %s pc %08x %.40s lr %08x", nm && OSEffectiveToPhysical((uint32_t)(uintptr_t)nm) ? nm : "?",
+		     (unsigned)OSGetThreadAffinity(t), (int)OSGetThreadPriority(t),
+		     (t->state & OS_THREAD_STATE_RUNNING) ? "RUNNING" : (t->state & OS_THREAD_STATE_WAITING) ? "WAITING" :
+		     (t->state & OS_THREAD_STATE_READY) ? "READY" : "other", pc, sym[0] ? sym : "?", lr);
+		for (int k = 0; k < 6 && stack_ok(sp); k++) {
+			unsigned next = *(volatile unsigned *)sp;
+			if (!stack_ok(next + 4) || next <= sp) break;
+			unsigned ret = *(volatile unsigned *)(next + 4);
+			if (!ret) break;
+			sym[0] = 0;
+			OSGetSymbolName(ret, sym, sizeof(sym) - 1);
+			wlog("      from %08x %.50s", ret, sym[0] ? sym : "?");
+			sp = next;
+		}
+		t = t->activeLink.next;
+		if (t == t0) break;
+	}
+}
+#endif
+
 static int watchdog_thread(void *ud)
 {
 	(void)ud;
@@ -2305,6 +2347,18 @@ static int watchdog_thread(void *ud)
 			_Exit(1);
 		}
 		uint32_t now = SDL_GetTicks();
+#ifdef WIIU_DEV
+		if (wdActive) {          /* Dev section: only here, in the watchdog's own thread, never in the game's */
+			static uint32_t beatAt;
+			if (cfg.dev_beat && now - beatAt >= 2000) {
+				unsigned cyc = 0, pc = wiiustation_ps1_state(&cyc);
+				beatAt = now;
+				wlog("beat %us frames %u stage: %s; PS1 pc=%08x cycle=%u; MEM2 free %u MB", (unsigned)(now / 1000), wdFrames, wdStage, pc, cyc,
+				     (unsigned)(MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2)) >> 20));
+			}
+			if (cfg.dev_livelog) wlog_checkpoint();
+		}
+#endif
 		if (!wdActive || wdFrames != lastFrames) {
 			lastFrames = wdFrames;
 			lastChange = now;
@@ -2315,6 +2369,10 @@ static int watchdog_thread(void *ud)
 		if ((reports == 0 && idle >= 4000) || (reports == 1 && idle >= 12000) || (reports == 2 && idle >= 40000)) {
 			unsigned cyc = 0, pc = wiiustation_ps1_state(&cyc);
 			wlog("STUCK: no frame for %u s; stage: %s; PS1 pc=%08x cycle=%u", (unsigned)(idle / 1000), wdStage, pc, cyc);
+#ifdef WIIU_DEV
+			if (cfg.dev_threads && reports == 0) dev_dump_threads();
+			if (cfg.dev_livelog) wlog_checkpoint();
+#endif
 			reports++;
 		}
 		/* the loop is stuck for good: write why, go back to the Wii U menu (and leave anyway if it does not answer) */
@@ -2329,6 +2387,12 @@ static int watchdog_thread(void *ud)
 	}
 	return 0;
 }
+
+#ifdef WIIU_DEV
+#define DEV_SLOW (cfg.dev_slow)
+#else
+#define DEV_SLOW 0
+#endif
 
 static void run_game(void)
 {
@@ -2452,6 +2516,18 @@ static void run_game(void)
 		wdStage = "system events";
 		if (!pump_events()) break;
 		wdFrames++;
+#ifdef WIIU_DEV
+		if (cfg.dev_slow && !ff) {          /* one frame that took more than two frames' time */
+			static int spikeN;
+			double ms = (double)(t3 - t0) * 1000.0 / OSSecondsToTicks(1);
+			if (ms > frameMs * 2.0 && spikeN < 400) {
+				spikeN++;
+				wlog("spike: frame took %.0f ms (emulation %.0f, drawing %.0f, present/wait %.0f); PS1 %dx%d", ms,
+				     (double)(t1 - t0) * 1000.0 / OSSecondsToTicks(1), (double)(t2 - t1) * 1000.0 / OSSecondsToTicks(1),
+				     (double)(t3 - t2) * 1000.0 / OSSecondsToTicks(1), video_game_width(), video_game_height());
+			}
+		}
+#endif
 		tEmu += t1 - t0; tDraw += t2 - t1; tWait += t3 - t2;
 		if (cfg.vsync == 1 && !ff) {
 			double busy = (double)(t2 - t0) * 1000.0 / OSSecondsToTicks(1);
@@ -2531,13 +2607,18 @@ static void run_game(void)
 			fpsStart = now;
 			frames = 0;
 			/* a slow stretch (under 45 fps): where the time goes, up to 40 times */
-			if (lastFps > 0 && lastFps < 45 && slowLogN < 40) {
+			if (lastFps > 0 && lastFps < 45 && (slowLogN < 40 || DEV_SLOW)) {
 				wlog("slow: %.1f fps; per frame: emulation %.1f ms, picture conversion %.1f ms (texture upload %.1f ms), drawing %.1f ms, waiting %.1f ms; screen %dx%d; CHD: %u hunk reads, %.1f ms per frame",
 				     lastFps, lastEmuMs, lastConvMs, lastUpdMs, lastDrawMs, lastWaitMs, video_game_width(), video_game_height(),
 				     wiiustation_chd_reads - prevReads, (double)(wiiustation_chd_us - prevUs) / 1000.0 / 60.0);
 				prevReads = wiiustation_chd_reads;
 				prevUs = wiiustation_chd_us;
 				slowLogN++;
+#ifdef WIIU_DEV
+				if (cfg.dev_slow)
+					wlog("slow+: audio queue %u/%u frames; vsync %s (busy %.1f ms of %.1f)", (unsigned)audio_queued_frames(), (unsigned)audio_target_frames(),
+					     vsOn ? "on" : "off", busyAvg, frameMs);
+#endif
 			}
 			/* sound state for the log: every 3 s, the first 25 times */
 			if (spuDiagN < 25 && ++spuDiagT >= 3) {
