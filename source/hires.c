@@ -358,10 +358,21 @@ static void tree_free(int a, int l, int ix, int iy)
 }
 
 /* a piece of size s (power of two, 16..256): atlas number and its place, or -1 */
+static int prefAtlas = -1;
 static int piece_alloc(int s, int *x, int *y)
 {
 	int want = 0;
 	while ((ATL >> want) > s) want++;
+	/* the atlas of the last textured draw first: draws one after the other then share a texture and go to the
+	 * GPU together, and fewer atlases are written to in a frame */
+	if (prefAtlas >= 0 && atlas[prefAtlas]) {
+		int ix, iy;
+		if (tree_find(prefAtlas, 0, 0, 0, want, &ix, &iy)) {
+			*x = ix * (ATL >> want);
+			*y = iy * (ATL >> want);
+			return prefAtlas;
+		}
+	}
 	for (int a = 0; a < NATLAS; a++) {
 		if (!atlas[a]) {
 			atlas[a] = SDL_CreateTexture(R, TFMT, SDL_TEXTUREACCESS_STREAMING, ATL, ATL);
@@ -660,6 +671,7 @@ static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 		for (int r = dr0; r <= dr1; r++)
 			for (int c = dc0; c <= dc1; c++) e->cell[r * 16 + c] = st;
 	}
+	prefAtlas = e->a;
 	TexRef ref = { atlas[e->a], (float)(e->ax - e->ox), (float)(e->ay - e->oy) };
 	return ref;
 }
@@ -919,12 +931,13 @@ static SDL_Color tcol(uint32_t c, int raw, int i)
 {
 	SDL_Color o = { 0, 0, 0, 255 };
 	if (raw) { SDL_Color k = { 255, 255, 255, 255 }; over[i] = o; return k; }
-	unsigned r = (c & 0xff) * 2, g = (c >> 8 & 0xff) * 2, b = (c >> 16 & 0xff) * 2;
+	/* 0x80 is the texture as it is: 255 here (x2 would make it 256, and a second draw for nothing) */
+	unsigned r = (c & 0xff) * 255 / 128, g = (c >> 8 & 0xff) * 255 / 128, b = (c >> 16 & 0xff) * 255 / 128;
 	SDL_Color k = { (Uint8)(r > 255 ? 255 : r), (Uint8)(g > 255 ? 255 : g), (Uint8)(b > 255 ? 255 : b), 255 };
 	o.r = (Uint8)(r > 255 ? r - 255 : 0);
 	o.g = (Uint8)(g > 255 ? g - 255 : 0);
 	o.b = (Uint8)(b > 255 ? b - 255 : 0);
-	if (o.r | o.g | o.b) anyOver = 1;
+	if (o.r > 2 || o.g > 2 || o.b > 2) anyOver = 1;      /* a hardly visible difference is not worth a draw */
 	over[i] = o;
 	return k;
 }
