@@ -100,12 +100,6 @@ typedef struct {
 	int multitap;       /* 4 players on port 1 */
 	int tex565;         /* 16-bit picture sent to the screen without converting it */
 	int hires_test;     /* experimental: 2x picture drawn by the GPU (off by default) */
-#ifdef WIIU_DEV        /* development build only (make DEV=1): the Dev section of Settings */
-	int dev_livelog;    /* write the game's log lines to the card every second, not when the game closes */
-	int dev_beat;       /* a line every 2 s: frames, stage, PS1 state, memory (needs the live log to survive a freeze) */
-	int dev_slow;       /* no limit on the "slow" lines, plus a line for every frame that took too long */
-	int dev_threads;    /* when the watchdog reports a freeze, also where every thread is */
-#endif
 	int menumusic;      /* soft background music in the menus */
 	int hires_fast;     /* 640x480 frames: 0 full, 1 half the lines when slow (auto), 2 always */
 	int p1first;        /* player 1: 0 the GamePad (when on), 1 the first Pro/Classic/Wii Remote */
@@ -137,6 +131,14 @@ typedef struct {
 	char games_dir_usb[256]; /* the same on the USB drive ("usb:" is its root) */
 	int games_src;        /* where the games are: 0 SD, 1 USB, 2 both */
 	int games_chosen;     /* 1 once the user chose the games folder (until then the home screen asks) */
+	/* development build only (make DEV=1): the Dev section of Settings. Kept LAST, so the fields above sit at
+	 * the same place in both kinds of build. */
+#ifdef WIIU_DEV
+	int dev_livelog;    /* write the game's log lines to the card every second, not when the game closes */
+	int dev_beat;       /* a line every 2 s: frames, stage, PS1 state, memory (needs the live log to survive a freeze) */
+	int dev_slow;       /* no limit on the "slow" lines, plus a line for every frame that took too long */
+	int dev_threads;    /* when the watchdog reports a freeze, also where every thread is */
+#endif
 } wiiu_settings;
 
 extern wiiu_settings cfg;
