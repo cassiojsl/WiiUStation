@@ -1,5 +1,5 @@
 /*
- * WiiUStation - 2x picture drawn by the Wii U GPU (test, settings.cfg: hires_test = 1).
+ * WiiUStation - 2x picture drawn by the Wii U GPU (Settings: 2x resolution, off by default).
  *
  * The core's software renderer keeps working as before (its VRAM is what the game reads back).  Every drawing
  * command list it gets is also handed to us (gpulib hook), and drawn again here with SDL's GX2 renderer into a
@@ -13,6 +13,8 @@
  * Each frame is gone through twice.  First on the CPU only: a 1x copy of VRAM follows the commands (uploads,
  * copies, fills), the texture pieces the frame uses are decoded with their palette, and images written to VRAM
  * are converted.  Then the frame is drawn, consecutive draws with the same texture and blending in one call.
+ * The first pass runs on its own thread on CPU core 0 while the emulation goes on with the next frame; the
+ * second (SDL) is done on the main thread at the next frame, so the 2x picture is one frame behind.
  * (Changing a texture between draws makes SDL wait for the GPU to finish: that was far too slow.)
  *
  * Textures: what a texture page with a palette is used for is decoded into a square piece of one of a few big
@@ -24,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL2/SDL.h>
+#include <coreinit/thread.h>
 #include "platform.h"
 
 extern void (*wiiustation_gpu_cmd_hook)(const uint32_t *list, int count);
@@ -38,11 +41,17 @@ extern void wiiustation_gpu_screen(int *x, int *y, int *w, int *h);
 #define TFMT SDL_PIXELFORMAT_RGBA8888  /* textures filled by the CPU (16-bit ones came out wrong) */
 
 static uint32_t *cmds;                 /* the frame's command words, little-endian as the core keeps them */
-static int ncmds, capcmds, dropped;
+static int ncmds, capcmds, dropped;    /* (being captured: the frame the emulation is running) */
+static uint32_t *wcmds;                /* the frame being prepared and drawn */
+static int wcap;
+static const uint32_t *rc;             /* what replay() goes through */
+static int rn;
 static SDL_Renderer *R;
 static SDL_Texture *vramTex, *frameTex2, *upTex, *copyTex;
 static int ready, failed, resync;
+static unsigned shownW, shownH;      /* size of the last 2x picture */
 static uint32_t ex[8];                 /* drawing state (host endian) */
+static uint32_t exNext[8];             /* the core's state where the frame being captured starts */
 static int pass;                       /* 0: prepare on the CPU, 1: draw */
 static unsigned frameNo;
 static unsigned stDraws, stTexels, stPieces, stMisses, stCalls, stEvicted, stSweeps, stMoves;
@@ -96,7 +105,7 @@ void hires_enable(int on)
 		wiiustation_gpu_upload_hook = upload_hook;
 		if (!ready) resync = 1;                          /* back from the menu: the VRAM is as it was left */
 		int a, b, c, d;
-		wiiustation_gpu_state(ex, &a, &b, &c, &d);
+		wiiustation_gpu_state(exNext, &a, &b, &c, &d);
 	} else {
 		wiiustation_gpu_cmd_hook = NULL;
 		wiiustation_gpu_upload_hook = NULL;              /* the menu: the last 2x picture stays shown behind it */
@@ -239,7 +248,7 @@ static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
 }
 
 /* ---- what the first pass hands to the second ---- */
-typedef struct { SDL_Texture *t; float du, dv; } TexRef;   /* atlas texel = page texel + (du, dv) */
+typedef struct { int a; float du, dv; } TexRef;   /* atlas (-1: none); atlas texel = page texel + (du, dv) */
 static TexRef *tq;                     /* the texture of each textured draw, in order */
 static int tqn, tqcap, tqpos;
 static SDL_Rect *uq;                   /* where each image written to VRAM is in the upload texture */
@@ -256,7 +265,7 @@ static void tq_push(TexRef r)
 	}
 	tq[tqn++] = r;
 }
-static TexRef tq_pop(void) { TexRef none = { NULL, 0, 0 }; return tqpos < tqn ? tq[tqpos++] : none; }
+static TexRef tq_pop(void) { TexRef none = { -1, 0, 0 }; return tqpos < tqn ? tq[tqpos++] : none; }
 
 static void uq_push(SDL_Rect r)
 {
@@ -324,8 +333,41 @@ static void up_add_vram(void)
 static SDL_Texture *atlas[NATLAS];
 static uint8_t *tree[NATLAS];          /* per level, per node: 0 free, 1 split, 2 used */
 static int levelOfs[LEVELS + 1];
-static uint32_t *lockPix[NATLAS];      /* open for writing in the first pass */
+static uint32_t *lockPix[NATLAS];      /* open for writing while the staged pieces are copied */
 static int lockPitch[NATLAS];
+static int atlasBad;                   /* an atlas could not be made: no more are asked for */
+
+/* decoded pieces wait here (the first pass is not on the SDL thread) until the main thread copies them */
+typedef struct { int a, x, y, w, h; size_t off; } Stage;
+static Stage *stg;
+static int nstg, capstg;
+static uint32_t *stBuf;
+static size_t nstBuf, capstBuf;
+
+static uint32_t *stage_rect(int a, int x, int y, int w, int h)
+{
+	size_t need = (size_t)w * h;
+	if (nstBuf + need > capstBuf) {
+		size_t want = capstBuf ? capstBuf * 2 : 256 * 1024;
+		while (want < nstBuf + need) want *= 2;
+		uint32_t *n = realloc(stBuf, want * 4);
+		if (!n) return NULL;
+		stBuf = n;
+		capstBuf = want;
+	}
+	if (nstg == capstg) {
+		int want = capstg ? capstg * 2 : 1024;
+		Stage *n = realloc(stg, want * sizeof(*n));
+		if (!n) return NULL;
+		stg = n;
+		capstg = want;
+	}
+	Stage st = { a, x, y, w, h, nstBuf };
+	stg[nstg++] = st;
+	uint32_t *p = stBuf + nstBuf;
+	nstBuf += need;
+	return p;
+}
 
 static void tree_init(void)
 {
@@ -374,7 +416,7 @@ static int piece_alloc(int s, int *x, int *y)
 	while ((ATL >> want) > s) want++;
 	/* the atlas of the last textured draw first: draws one after the other then share a texture and go to the
 	 * GPU together, and fewer atlases are written to in a frame */
-	if (prefAtlas >= 0 && atlas[prefAtlas]) {
+	if (prefAtlas >= 0 && tree[prefAtlas]) {
 		int ix, iy;
 		if (tree_find(prefAtlas, 0, 0, 0, want, &ix, &iy)) {
 			*x = ix * (ATL >> want);
@@ -383,12 +425,10 @@ static int piece_alloc(int s, int *x, int *y)
 		}
 	}
 	for (int a = 0; a < NATLAS; a++) {
-		if (!atlas[a]) {
-			atlas[a] = SDL_CreateTexture(R, TFMT, SDL_TEXTUREACCESS_STREAMING, ATL, ATL);
-			if (!atlas[a]) return -1;
-			SDL_SetTextureScaleMode(atlas[a], SDL_ScaleModeNearest);
+		if (!tree[a]) {                                  /* its texture is made by the main thread before drawing */
+			if (atlasBad) return -1;
 			tree[a] = calloc(levelOfs[LEVELS], 1);
-			if (!tree[a]) { SDL_DestroyTexture(atlas[a]); atlas[a] = NULL; return -1; }
+			if (!tree[a]) return -1;
 		}
 		int ix, iy;
 		if (tree_find(a, 0, 0, 0, want, &ix, &iy)) {
@@ -509,21 +549,11 @@ static int alloc_piece(int s, int *x, int *y)
 	return piece_alloc(s, x, y);
 }
 
-static uint32_t *lock_atlas(int a)
+static int decode_rect(Ent *e, int u0, int v0, int u1, int v1)
 {
-	if (!lockPix[a]) {
-		void *p;
-		if (SDL_LockTexture(atlas[a], NULL, &p, &lockPitch[a]) < 0) return NULL;
-		lockPix[a] = p;
-	}
-	return lockPix[a];
-}
-
-static void decode_rect(Ent *e, int u0, int v0, int u1, int v1)
-{
-	uint32_t *dst = lock_atlas(e->a);
-	if (!dst) return;
-	int pitch = lockPitch[e->a] / 4;
+	int pitch = u1 - u0;
+	uint32_t *dst = stage_rect(e->a, e->ax + (u0 - e->ox), e->ay + (v0 - e->oy), pitch, v1 - v0);
+	if (!dst) return 0;
 	int tp = e->key & 0x1ff, depth = (tp >> 7) & 3, var = e->var;
 	int bx = (tp & 15) * 64, by = ((tp >> 4) & 1) * 256;
 	int clut = e->key >> 16, cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
@@ -533,7 +563,7 @@ static void decode_rect(Ent *e, int u0, int v0, int u1, int v1)
 	for (int v = v0; v < v1; v++) {
 		int vv = (v & ~my) | (oy & my);
 		const uint16_t *row = shadow + ((by + vv) & 511) * 1024;
-		uint32_t *o = dst + (e->ay + v - e->oy) * pitch + e->ax + (u0 - e->ox);
+		uint32_t *o = dst + (v - v0) * pitch;
 		for (int u = u0; u < u1; u++) {
 			int uu = (u & ~mx) | (ox & mx);
 			unsigned t;
@@ -552,6 +582,7 @@ static void decode_rect(Ent *e, int u0, int v0, int u1, int v1)
 	}
 	stPieces++;
 	stTexels += (unsigned)((u1 - u0) * (v1 - v0));
+	return 1;
 }
 
 static void watch_range(int x, int y, int w)
@@ -582,7 +613,7 @@ static int square(int u0, int v0, int u1, int v1, int *ox, int *oy)
 /* first pass: the texture for page texels u0..u1, v0..v1 (inclusive), decoded where needed */
 static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 {
-	TexRef none = { NULL, 0, 0 };
+	TexRef none = { -1, 0, 0 };
 	if (!ents) return none;
 	int depth = (tp >> 7) & 3;
 	uint32_t key = (uint32_t)(tp & 0x19f) | (depth < 2 ? (uint32_t)clut << 16 : 0);   /* not the blending bits */
@@ -674,20 +705,40 @@ static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 			if (r < dr0) dr0 = r;
 			if (r > dr1) dr1 = r;
 		}
-	if (dc1 >= 0) {
-		decode_rect(e, dc0 * 16, dr0 * 16, dc1 * 16 + 16, dr1 * 16 + 16);
+	if (dc1 >= 0 && decode_rect(e, dc0 * 16, dr0 * 16, dc1 * 16 + 16, dr1 * 16 + 16)) {
 		uint32_t st = counter ? counter : 1;
 		for (int r = dr0; r <= dr1; r++)
 			for (int c = dc0; c <= dc1; c++) e->cell[r * 16 + c] = st;
 	}
 	prefAtlas = e->a;
-	TexRef ref = { atlas[e->a], (float)(e->ax - e->ox), (float)(e->ay - e->oy) };
+	TexRef ref = { e->a, (float)(e->ax - e->ox), (float)(e->ay - e->oy) };
 	return ref;
 }
 
 /* between the passes: the atlases written to and the images written to VRAM go to the GPU */
 static void send_textures(void)
 {
+	for (int a = 0; a < NATLAS; a++)
+		if (tree[a] && !atlas[a] && !atlasBad) {
+			atlas[a] = SDL_CreateTexture(R, TFMT, SDL_TEXTUREACCESS_STREAMING, ATL, ATL);
+			if (atlas[a]) SDL_SetTextureScaleMode(atlas[a], SDL_ScaleModeNearest);
+			else { atlasBad = 1; wlog("hires: no memory for texture atlas %d (%s)", a, SDL_GetError()); }
+		}
+	for (int k = 0; k < nstg; k++) {
+		Stage *st = &stg[k];
+		int a = st->a;
+		if (!atlas[a]) continue;
+		if (!lockPix[a]) {
+			void *p;
+			if (SDL_LockTexture(atlas[a], NULL, &p, &lockPitch[a]) < 0) continue;
+			lockPix[a] = p;
+		}
+		int pitch = lockPitch[a] / 4;
+		const uint32_t *src = stBuf + st->off;
+		for (int j = 0; j < st->h; j++) memcpy(lockPix[a] + (st->y + j) * pitch + st->x, src + j * st->w, st->w * 4);
+	}
+	nstg = 0;
+	nstBuf = 0;
 	for (int a = 0; a < NATLAS; a++)
 		if (lockPix[a]) { SDL_UnlockTexture(atlas[a]); lockPix[a] = NULL; }
 	if (uy + ushelf > 0 && upTex) {
@@ -697,9 +748,13 @@ static void send_textures(void)
 }
 
 /* ---- setup, and giving everything back ---- */
+static void wait_worker(void);
+static int prepared;
 static void release(void)
 {
 	if (!ready) return;
+	wait_worker();                                           /* the first pass is not left running */
+	prepared = 0;
 	video_forget_texture(frameTex2);
 	SDL_Texture *all[4] = { vramTex, frameTex2, copyTex, upTex };
 	for (int i = 0; i < 4; i++) if (all[i]) SDL_DestroyTexture(all[i]);
@@ -716,6 +771,10 @@ static void release(void)
 	free(upBuf); upBuf = NULL;
 	free(ents); ents = NULL;
 	free(cmds); cmds = NULL; capcmds = 0;
+	free(wcmds); wcmds = NULL; wcap = 0;
+	free(stg); stg = NULL; capstg = nstg = 0;
+	free(stBuf); stBuf = NULL; capstBuf = nstBuf = 0;
+	atlasBad = 0;
 	free(tq); tq = NULL; tqcap = 0;
 	free(uq); uq = NULL; uqcap = 0;
 	free(later); later = NULL; caplater = 0; nlater = 0;
@@ -913,16 +972,18 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 		w[i].tex_coord.x = (v[i].tex_coord.x + t.du) / (float)ATL;
 		w[i].tex_coord.y = (v[i].tex_coord.y + t.dv) / (float)ATL;
 	}
-	if (t.t) {
-		add(t.t, B_BLEND, w, nv);
+	SDL_Texture *tt = t.a >= 0 ? atlas[t.a] : NULL;
+	if (tt) {
+		add(tt, B_BLEND, w, nv);
 		if (anyOver) {                                       /* brighter than the texture: the rest added */
 			for (int i = 0; i < nv; i++) w[i].color = over[i];
-			add(t.t, B_ADD, w, nv);
+			add(tt, B_ADD, w, nv);
 		}
 	}
 	if (!semi) return;
 	t = tq_pop();
-	if (!t.t) return;
+	tt = t.a >= 0 ? atlas[t.a] : NULL;
+	if (!tt) return;
 	Uint8 a = semi_alpha(1);
 	for (int i = 0; i < nv; i++) {
 		w[i] = v[i];
@@ -930,7 +991,7 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 		w[i].tex_coord.x = (v[i].tex_coord.x + t.du) / (float)ATL;
 		w[i].tex_coord.y = (v[i].tex_coord.y + t.dv) / (float)ATL;
 	}
-	add(t.t, semi_blend(1), w, nv);
+	add(tt, semi_blend(1), w, nv);
 }
 
 /* the texture times the colour / 128: up to twice as bright.  The GPU's colour goes up to 1, the part above it
@@ -1026,14 +1087,14 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 static void replay(void)
 {
 	int i = 0;
-	while (i < ncmds) {
-		uint32_t w0 = le32(cmds[i]);
+	while (i < rn) {
+		uint32_t w0 = le32(rc[i]);
 		int cmd = w0 >> 24;
 		int n = 1;
 		if (cmd == 0x02) {                                   /* fill: no clip, no offset, no blending */
 			n = 3;
-			if (i + n > ncmds) break;
-			uint32_t p = le32(cmds[i + 1]), s = le32(cmds[i + 2]);
+			if (i + n > rn) break;
+			uint32_t p = le32(rc[i + 1]), s = le32(rc[i + 2]);
 			int x = p & 0x3f0, y = (p >> 16) & 0x1ff;
 			int w = ((s & 0x3ff) + 15) & ~15, h = (s >> 16) & 0x1ff;
 			if (pass == 0) shadow_fill(x, y, w, h, w0);
@@ -1050,54 +1111,54 @@ static void replay(void)
 			int quad = cmd & 8, gour = cmd & 0x10, tex = cmd & 4;
 			int nv = quad ? 4 : 3;
 			n = 1 + nv * (1 + (tex ? 1 : 0) + (gour ? 1 : 0)) - (gour ? 1 : 0);
-			if (i + n > ncmds) break;
-			if (tex) tpoly(cmds + i, cmd);
-			else poly(cmds + i, cmd);
+			if (i + n > rn) break;
+			if (tex) tpoly(rc + i, cmd);
+			else poly(rc + i, cmd);
 		} else if (cmd >= 0x40 && cmd <= 0x5f) {
 			int gour = cmd & 0x10, poly_ = cmd & 8, semi = cmd & 2;
-			uint32_t c0 = w0 & 0xffffff, p0 = i + 1 < ncmds ? le32(cmds[i + 1]) : 0;
+			uint32_t c0 = w0 & 0xffffff, p0 = i + 1 < rn ? le32(rc[i + 1]) : 0;
 			int j = i + 2;
 			for (;;) {
 				uint32_t c1 = c0, p1;
-				if (gour) { if (j >= ncmds) break; c1 = le32(cmds[j++]) & 0xffffff; }
-				if (j >= ncmds) break;
-				p1 = le32(cmds[j++]);
+				if (gour) { if (j >= rn) break; c1 = le32(rc[j++]) & 0xffffff; }
+				if (j >= rn) break;
+				p1 = le32(rc[j++]);
 				line(c0, p0, c1, p1, semi);
 				c0 = c1; p0 = p1;
 				if (!poly_) break;
-				if (j >= ncmds || (le32(cmds[j]) & 0xf000f000) == 0x50005000) { j++; break; }
+				if (j >= rn || (le32(rc[j]) & 0xf000f000) == 0x50005000) { j++; break; }
 			}
 			n = j - i;
 		} else if (cmd >= 0x60 && cmd <= 0x7f) {
 			int tex = cmd & 4, size = (cmd >> 3) & 3, semi = cmd & 2;
 			n = 2 + (tex ? 1 : 0) + (size == 0 ? 1 : 0);
-			if (i + n > ncmds) break;
-			uint32_t p = le32(cmds[i + 1]);
+			if (i + n > rn) break;
+			uint32_t p = le32(rc[i + 1]);
 			int x = ((int32_t)(p << 21)) >> 21, y = ((int32_t)(p << 5)) >> 21;
 			int w = size == 1 ? 1 : size == 2 ? 8 : 16, h = w;
 			if (size == 0) {
-				uint32_t s = le32(cmds[i + n - 1]);
+				uint32_t s = le32(rc[i + n - 1]);
 				w = s & 0x3ff; h = (s >> 16) & 0x1ff;
 			}
-			if (tex) trect(x, y, w, h, w0 & 0xffffff, le32(cmds[i + 2]), cmd);
+			if (tex) trect(x, y, w, h, w0 & 0xffffff, le32(rc[i + 2]), cmd);
 			else rect(x, y, w, h, w0 & 0xffffff, semi);
 		} else if (cmd >= 0x80 && cmd <= 0x9f) {
 			n = 4;
-			if (i + n > ncmds) break;
-			uint32_t s0 = le32(cmds[i + 1]), d0 = le32(cmds[i + 2]), sz = le32(cmds[i + 3]);
+			if (i + n > rn) break;
+			uint32_t s0 = le32(rc[i + 1]), d0 = le32(rc[i + 2]), sz = le32(rc[i + 3]);
 			int cw = (int)(((sz & 0xffff) - 1) & 0x3ff) + 1, ch = (int)(((sz >> 16) - 1) & 0x1ff) + 1;
 			int sx = s0 & 0x3ff, sy = (s0 >> 16) & 0x1ff, dx = d0 & 0x3ff, dy = (d0 >> 16) & 0x1ff;
 			if (pass == 0) shadow_copy(sx, sy, dx, dy, cw, ch);
 			else vram_copy(sx, sy, dx, dy, cw, ch);
 		} else if (cmd == 0xa0) {
-			if (i + 3 > ncmds) break;
-			uint32_t p = le32(cmds[i + 1]), sz = le32(cmds[i + 2]);
+			if (i + 3 > rn) break;
+			uint32_t p = le32(rc[i + 1]), sz = le32(rc[i + 2]);
 			int x = p & 0xffff, y = p >> 16, w = sz & 0xffff, h = sz >> 16;
 			n = 3 + (w * h + 1) / 2;
-			if (i + n > ncmds) break;
+			if (i + n > rn) break;
 			if (pass == 0) {
-				shadow_upload(x, y, w, h, (const uint8_t *)(cmds + i + 3));
-				up_add(w, h, (const uint8_t *)(cmds + i + 3));
+				shadow_upload(x, y, w, h, (const uint8_t *)(rc + i + 3));
+				up_add(w, h, (const uint8_t *)(rc + i + 3));
 			} else {
 				put_image(x, y, w, h);
 			}
@@ -1110,23 +1171,28 @@ static void replay(void)
 	if (pass == 1) flush();
 }
 
-/* Draws the frame's commands and gives the picture (the display area at 2x).  0: use the normal frame. */
-int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int *th)
+/* ---- the first pass on its own thread (CPU core 0) ---- */
+typedef struct {
+	int n, dropped, full;
+	uint32_t ex0[8], real[8];          /* the core's state where the frame starts and where it ends */
+	int sx, sy, hres, vres, px, py, pw, ph, rgb24;
+	unsigned w, h;
+	double prepMs;
+} Job;
+static Job job;
+static SDL_Thread *wThread;
+static SDL_sem *goSem, *doneSem;
+static int threaded = 1, inflight;
+
+static void prepare(void)
 {
-	R = (SDL_Renderer *)renderer;
-	if (!hires_active() || !setup(R)) { ncmds = 0; return 0; }
-	if (w > 640 || h > 512) { ncmds = 0; return 0; }
 	Uint64 t0 = SDL_GetPerformanceCounter();
 	frameNo++;
 	tqn = tqpos = uqn = uqpos = 0;
 	ux = uy = ushelf = 0;
 	for (int k = 0; k < nlater; k++) piece_free(later[k].a, later[k].x, later[k].y, later[k].s);
 	nlater = 0;
-
-	/* first pass: CPU only */
-	int full = resync;
-	if (resync) {
-		resync = 0;
+	if (job.full) {
 		ents_reset();
 		memset(watched, 0, sizeof(watched));
 		const uint16_t *v = wiiustation_gpu_vram();
@@ -1135,15 +1201,51 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 		up_add_vram();
 	}
 	memset(drawn, 0, sizeof(drawn));
-	uint32_t ex0[8];
-	memcpy(ex0, ex, sizeof(ex));
+	memcpy(ex, job.ex0, sizeof(ex));
+	rc = wcmds;
+	rn = job.n;
 	pass = 0;
 	areaMarked = 0;
 	replay();
 	shadow_sync();
-	Uint64 t1 = SDL_GetPerformanceCounter();
+	job.prepMs = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+}
 
-	/* everything prepared goes to the GPU, then the second pass draws */
+static int worker(void *ud)
+{
+	(void)ud;
+	OSSetThreadAffinity(OSGetCurrentThread(), OS_THREAD_ATTRIB_AFFINITY_CPU0);
+	OSSetThreadPriority(OSGetCurrentThread(), 17);
+	for (;;) {
+		SDL_SemWait(goSem);
+		prepare();
+		SDL_SemPost(doneSem);
+	}
+	return 0;
+}
+
+static void wait_worker(void)
+{
+	if (inflight) { SDL_SemWait(doneSem); inflight = 0; prepared = 1; }
+}
+
+static void start_worker(void)
+{
+	if (wThread || !threaded) return;
+	goSem = SDL_CreateSemaphore(0);
+	doneSem = SDL_CreateSemaphore(0);
+	if (goSem && doneSem) wThread = SDL_CreateThreadWithStackSize(worker, "hires", 64 * 1024, NULL);
+	if (!wThread) {
+		threaded = 0;
+		wlog("hires: no thread for the first pass (%s), done on the main thread", SDL_GetError());
+	}
+}
+
+/* second pass of the prepared frame: the picture goes to frameTex2.  1: it is shown */
+static int draw_prepared(double waitMs)
+{
+	prepared = 0;
+	Uint64 t1 = SDL_GetPerformanceCounter();
 	send_textures();
 	Uint64 t2 = SDL_GetPerformanceCounter();
 	SDL_Texture *prev = SDL_GetRenderTarget(R);
@@ -1154,13 +1256,15 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	if (!subMode)
 		subMode = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_REV_SUBTRACT,
 		                                     SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
-	memcpy(ex, ex0, sizeof(ex));
+	memcpy(ex, job.ex0, sizeof(ex));
+	rc = wcmds;
+	rn = job.n;
 	pass = 1;
 	bnv = bni = 0;
 	bTex = NULL;
 	bBlend = -1;
 	SDL_SetRenderTarget(R, vramTex);
-	if (full) {                                              /* the core's whole VRAM, at 2x */
+	if (job.full) {                                          /* the core's whole VRAM, at 2x */
 		SDL_Rect src = uq_pop(), dst = { 0, 0, 1024 * SCALE, 512 * SCALE };
 		SDL_RenderSetClipRect(R, NULL);
 		if (src.w) SDL_RenderCopy(R, upTex, &src, &dst);
@@ -1169,17 +1273,14 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	replay();
 	SDL_RenderSetClipRect(R, NULL);
 	Uint64 t3 = SDL_GetPerformanceCounter();
-
-	int sx, sy, hres, vres;
-	uint32_t real[8];
-	wiiustation_gpu_state(real, &sx, &sy, &hres, &vres);
-	memcpy(ex, real, sizeof(ex));                            /* back in step with the core (skipped frames, etc.) */
-	int shown = !wiiustation_gpu_rgb24();                    /* a 24-bit picture (videos): the normal frame */
+	memcpy(ex, job.real, sizeof(ex));
 
 	/* as the core's own picture (vout_update): the shown part of VRAM at its place in a hres x vres frame, black around */
+	unsigned w = job.w, h = job.h;
+	int sx = job.sx, sy = job.sy, hres = job.hres, vres = job.vres;
+	int shown = !job.rgb24;                                  /* a 24-bit picture (videos): the normal frame */
 	if (hres > 0 && vres > 0 && hres <= 640 && vres <= 512) { w = (unsigned)hres; h = (unsigned)vres; }
-	int px, py, pw, ph;
-	wiiustation_gpu_screen(&px, &py, &pw, &ph);
+	int px = job.px, py = job.py, pw = job.pw, ph = job.ph;
 	if (px < 0) { pw += px; sx -= px; px = 0; }
 	if (py < 0) { ph += py; sy -= py; py = 0; }
 	if (pw > (int)w - px) pw = (int)w - px;
@@ -1200,15 +1301,18 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	SDL_SetRenderTarget(R, prev);
 	SDL_SetRenderDrawBlendMode(R, prevBlend);
 	SDL_SetRenderDrawColor(R, pr, pg, pb, pa);
+	shownW = w;
+	shownH = h;
 
 	static unsigned frames, sDraws, sTexels, sPieces, sMisses, sCalls, sEvicted, sSweeps, sMoves;
-	static double sPrep, sSend, sDraw, sAll, sMax;
+	static double sPrep, sWait, sSend, sDraw, sMain, sMax;
 	double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
-	double ms = (double)(SDL_GetPerformanceCounter() - t0) * f;
-	sPrep += (double)(t1 - t0) * f;
+	double ms = waitMs + (double)(SDL_GetPerformanceCounter() - t1) * f;   /* what the main thread spent */
+	sPrep += job.prepMs;
+	sWait += waitMs;
 	sSend += (double)(t2 - t1) * f;
 	sDraw += (double)(t3 - t2) * f;
-	sAll += ms;
+	sMain += ms;
 	if (ms > sMax) sMax = ms;
 	sDraws += stDraws; sTexels += stTexels; sPieces += stPieces; sMisses += stMisses; sCalls += stCalls; sEvicted += stEvicted; sSweeps += stSweeps; sMoves += stMoves;
 	if (++frames % 600 == 1) {
@@ -1217,22 +1321,58 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 		for (int t = 0; t < TILES; t++) nw += watched[t];
 		for (int k = 0; k < NENT; k++) live += ents[k].live;
 		for (int a = 0; a < NATLAS; a++) na += atlas[a] != NULL;
-		wlog("hires: frame %u, per frame: %.2f ms (CPU %.2f, sending %.2f, drawing %.2f; max %.2f), %u textured, %u GPU calls, "
+		wlog("hires: frame %u, per frame: main thread %.2f ms (waiting %.2f, sending %.2f, drawing %.2f; max %.2f), "
+		     "first pass %.2f ms on %s, %u textured, %u GPU calls, "
 		     "%u texels decoded in %.1f pieces; %d textures in %d atlases, %u put out and %u draws without one, %u times full, "
 		     "%u changed while in use (in 600 frames); "
 		     "%d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
-		     frames, sAll / nf, sPrep / nf, sSend / nf, sDraw / nf, sMax, sDraws / nf, sCalls / nf, sTexels / nf,
+		     frames, sMain / nf, sWait / nf, sSend / nf, sDraw / nf, sMax, sPrep / nf, threaded ? "core 0" : "the main thread",
+		     sDraws / nf, sCalls / nf, sTexels / nf,
 		     (double)sPieces / nf, live, na, sEvicted, sMisses, sSweeps, sMoves,
-		     ncmds, dropped ? " (dropped some)" : "", nw, sx, sy, pw, ph, px, py, w, h);
-		sPrep = sSend = sDraw = sAll = sMax = 0;
+		     job.n, job.dropped ? " (dropped some)" : "", nw, sx, sy, pw, ph, px, py, w, h);
+		sPrep = sWait = sSend = sDraw = sMain = sMax = 0;
 		sDraws = sTexels = sPieces = sMisses = sCalls = sEvicted = sSweeps = sMoves = 0;
 	}
 	stDraws = stTexels = stPieces = stMisses = stCalls = stEvicted = stSweeps = stMoves = 0;
-	ncmds = 0;
-	dropped = 0;
-	if (!shown) return 0;
+	return shown;
+}
+
+/* Called at the end of each frame of the emulation.  The frame before this one is drawn (its first pass was done
+ * meanwhile on core 0), and this one is handed to core 0.  Gives the picture (the display area at 2x); 0: use the
+ * normal frame. */
+int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int *th)
+{
+	R = (SDL_Renderer *)renderer;
+	if (!hires_active() || !setup(R)) { ncmds = 0; return 0; }
+	start_worker();
+	Uint64 tw0 = SDL_GetPerformanceCounter();
+	wait_worker();
+	double waitMs = (double)(SDL_GetPerformanceCounter() - tw0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+	int shown = prepared ? draw_prepared(waitMs) : -1;
+
+	if (w > 640 || h > 512) { ncmds = 0; dropped = 0; return 0; }
+	/* this frame: its commands and the core's state now */
+	uint32_t *tb = wcmds;
+	int tc = wcap;
+	wcmds = cmds; wcap = capcmds;
+	job.n = ncmds; job.dropped = dropped;
+	cmds = tb; capcmds = tc;
+	ncmds = 0; dropped = 0;
+	job.full = resync;
+	resync = 0;
+	memcpy(job.ex0, exNext, sizeof(exNext));
+	wiiustation_gpu_state(job.real, &job.sx, &job.sy, &job.hres, &job.vres);
+	memcpy(exNext, job.real, sizeof(exNext));                /* back in step with the core (skipped frames, etc.) */
+	wiiustation_gpu_screen(&job.px, &job.py, &job.pw, &job.ph);
+	job.rgb24 = wiiustation_gpu_rgb24();
+	job.w = w;
+	job.h = h;
+	if (threaded) { inflight = 1; SDL_SemPost(goSem); }
+	else { prepare(); prepared = 1; shown = draw_prepared(0); }
+
+	if (shown <= 0) return 0;
 	*tex = frameTex2;
-	*tw = (int)w * SCALE;
-	*th = (int)h * SCALE;
+	*tw = (int)shownW * SCALE;
+	*th = (int)shownH * SCALE;
 	return 1;
 }
