@@ -692,3 +692,5 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "Sluit WiiUStation en gaat terug naar het Wii U-menu." },
 { "Left / Right: categories   Up / Down: items", "Links / Rechts: categorieën   Omhoog / Omlaag: items" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu." },
+{ "2x resolution (experimental)", "2x resolutie (experimenteel)" },
+{ "Draws 3D games at twice the resolution with the Wii U GPU. Experimental: some games flicker, show wrong graphics or run slower.", "Tekent 3D-games op dubbele resolutie met de Wii U-GPU. Experimenteel: sommige games flikkeren, tonen verkeerde graphics of lopen trager." },

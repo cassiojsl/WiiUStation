@@ -2485,12 +2485,12 @@ static void settings(void)
 {
 	if (!usbfs_mounted()) usbfs_mount();       /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
-	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_AIMX, S_AIMY,
+	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_RES2X, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_AIMX, S_AIMY,
 	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV, S_RETRO, S_RESET, S_UPDATE, S_COUNT };
 	static const char *allLabels[S_COUNT] = {
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
 		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen",
-		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
+		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "2x resolution (experimental)", "Player 1 controller", "Aim with GamePad motion",
 		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
 		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...", "RetroAchievements...", "Reset all settings...", "Check for updates"
 	};
@@ -2529,6 +2529,7 @@ static void settings(void)
 		"What the GamePad shows during a game: the same as the TV, only the game, nothing or touch buttons.",
 		"The PlayStation's dithering pattern. Off looks cleaner, Force adds it everywhere.",
 		"Some menus draw 640x480 and run slow. Auto shows half of the lines when the game is slow; Always does it all the time.",
+		"Draws 3D games at twice the resolution with the Wii U GPU. Experimental: some games flicker, show wrong graphics or run slower.",
 		"Auto uses a DualShock for games that support it. Light guns and the mouse use the GamePad screen.",
 		"With a light gun: aim by turning the GamePad.",
 		"The controller of the other players.",
@@ -2672,6 +2673,7 @@ static void settings(void)
 			case S_CRT:    values[k] = cfg.crt ? "On" : "Off"; break;
 			case S_DITHER: values[k] = cfg.dithering == 0 ? "Off" : cfg.dithering == 1 ? "On" : "Force"; break;
 			case S_HIRES:  values[k] = cfg.hires_fast == 0 ? "Off" : cfg.hires_fast == 1 ? "Auto" : "Always"; break;
+			case S_RES2X:  values[k] = cfg.hires_test ? "On" : "Off"; break;
 			case S_PAD:    values[k] = pad_type_name(cfg.analog); break;
 			case S_PAD2:   values[k] = pad_type_name(cfg.analog2); break;
 			case S_WIDE:   values[k] = cfg.widescreen ? "On" : "Off"; break;
@@ -2834,6 +2836,9 @@ static void settings(void)
 		               status(cfg.hires_fast == 2 ? "Games that draw 640x480 show half of the lines: faster, a little less sharp."
 		                    : cfg.hires_fast == 1 ? "Only when the game runs slow." : "Always the full picture.");
 		               video_set_halve(cfg.hires_fast == 2);
+		               break;
+		case S_RES2X:  cfg.hires_test = !cfg.hires_test;
+		               if (loaded && !cfg.hires_test) hires_release();   /* on: from the next resume */
 		               break;
 		case S_PAD:
 			cfg.analog = (cfg.analog + 1 + PAD_COUNT + 1 + dir) % (PAD_COUNT + 1) - 1;   /* Auto .. Justifier */

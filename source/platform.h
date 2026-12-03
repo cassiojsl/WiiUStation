@@ -99,7 +99,7 @@ typedef struct {
 	int deadzone;       /* analog stick dead zone, in 5% steps */
 	int multitap;       /* 4 players on port 1 */
 	int tex565;         /* 16-bit picture sent to the screen without converting it */
-	int hires_test;     /* experimental: 2x picture drawn by the GPU (settings.cfg only, proof of concept) */
+	int hires_test;     /* experimental: 2x picture drawn by the GPU (off by default) */
 	int menumusic;      /* soft background music in the menus */
 	int hires_fast;     /* 640x480 frames: 0 full, 1 half the lines when slow (auto), 2 always */
 	int p1first;        /* player 1: 0 the GamePad (when on), 1 the first Pro/Classic/Wii Remote */

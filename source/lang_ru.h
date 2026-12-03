@@ -726,3 +726,5 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "Закрывает WiiUStation и возвращает в меню Wii U." },
 { "Left / Right: categories   Up / Down: items", "Влево / Вправо: категории   Вверх / Вниз: пункты" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Анимированный фон меню: фигуры, волны, снег или выключен. Только в меню." },
+{ "2x resolution (experimental)", "Разрешение 2x (экспериментально)" },
+{ "Draws 3D games at twice the resolution with the Wii U GPU. Experimental: some games flicker, show wrong graphics or run slower.", "Рисует 3D-игры в удвоенном разрешении на GPU Wii U. Экспериментально: в некоторых играх возможны мерцание, ошибки графики или замедление." },

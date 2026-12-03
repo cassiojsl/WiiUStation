@@ -732,3 +732,5 @@
 749|Schließt WiiUStation und kehrt zum Wii U-Menü zurück.
 750|Links / Rechts: Kategorien   Oben / Unten: Einträge
 751|Der bewegte Hintergrund des Menüs: Formen, Wellen, Schnee oder aus. Nur im Menü.
+752|2x-Auflösung (experimentell)
+753|Zeichnet 3D-Spiele mit der Wii U-GPU in doppelter Auflösung. Experimentell: Manche Spiele flackern, zeigen falsche Grafik oder laufen langsamer.

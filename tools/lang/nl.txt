@@ -732,3 +732,5 @@
 749|Sluit WiiUStation en gaat terug naar het Wii U-menu.
 750|Links / Rechts: categorieën   Omhoog / Omlaag: items
 751|De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu.
+752|2x resolutie (experimenteel)
+753|Tekent 3D-games op dubbele resolutie met de Wii U-GPU. Experimenteel: sommige games flikkeren, tonen verkeerde graphics of lopen trager.

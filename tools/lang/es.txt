@@ -732,3 +732,5 @@
 749|Cierra WiiUStation y vuelve al menú de Wii U.
 750|Izquierda / Derecha: categorías   Arriba / Abajo: elementos
 751|El fondo animado del menú: figuras, ondas, nieve o apagado. Solo en el menú.
+752|Resolución 2x (experimental)
+753|Dibuja los juegos 3D al doble de resolución con la GPU de la Wii U. Experimental: algunos juegos parpadean, muestran gráficos erróneos o van más lentos.
