@@ -286,6 +286,15 @@ void video_set_tex565(int on)
 static int halveOn;
 void video_set_halve(int on) { halveOn = on; }
 
+/* a texture given by hires_frame() goes away: the frame is the ring's again */
+void video_forget_texture(void *t)
+{
+	if (t && frameTex == (SDL_Texture *)t) {
+		frameTex = frameRing[frameRingIdx];
+		haveFrame = 0;
+	}
+}
+
 void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 {
 	static unsigned n;

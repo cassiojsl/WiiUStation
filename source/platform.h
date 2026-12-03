@@ -372,6 +372,7 @@ void usbfs_unmount(void);
 
 /* hires.c: 2x picture drawn by the GPU (proof of concept) */
 void hires_enable(int on);
+void video_forget_texture(void *t);      /* hires_frame()'s texture is destroyed */
 void hires_resync(void);              /* VRAM replaced (state loaded, reset): copy it again */
 int hires_active(void);
 int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int *th);

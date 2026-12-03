@@ -12,12 +12,13 @@
  *
  * Each frame is gone through twice.  First on the CPU only: a 1x copy of VRAM follows the commands (uploads,
  * copies, fills), the texture pieces the frame uses are decoded with their palette, and images written to VRAM
- * are converted.  Then everything changed is sent to the GPU at once, and the frame is drawn.  (Changing a
- * texture between draws makes SDL wait for the GPU to finish: that was far too slow.)
+ * are converted.  Then the frame is drawn, consecutive draws with the same texture and blending in one call.
+ * (Changing a texture between draws makes SDL wait for the GPU to finish: that was far too slow.)
  *
- * Textures: a page with its palette is decoded into a 256x256 texture in 16x16-texel cells, only where drawn.  A
- * cell is decoded again when the VRAM under it (a 64x16 piece) or under its palette has changed.  The 1x copy is
- * brought level with the core's VRAM after each frame where textures are read (to see what was drawn there).
+ * Textures: what a texture page with a palette is used for is decoded into a square piece of one of a few big
+ * textures (atlases), as small as the part used (16 to 256 texels a side), in 16x16-texel cells.  A cell is
+ * decoded again when the VRAM under it (a 64x16 piece) or under its palette has changed.  Pieces of VRAM that
+ * textures are read from and that the frame drew into are compared with the core's VRAM after each frame.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -34,6 +35,7 @@ extern void wiiustation_gpu_screen(int *x, int *y, int *w, int *h);
 
 #define SCALE 2
 #define MAX_WORDS (1 << 20)            /* 4 MB of commands per frame at most; the rest of a frame is dropped */
+#define TFMT SDL_PIXELFORMAT_RGBA8888  /* textures filled by the CPU (16-bit ones came out wrong) */
 
 static uint32_t *cmds;                 /* the frame's command words, little-endian as the core keeps them */
 static int ncmds, capcmds, dropped;
@@ -43,10 +45,12 @@ static int ready, failed, resync;
 static uint32_t ex[8];                 /* drawing state (host endian) */
 static int pass;                       /* 0: prepare on the CPU, 1: draw */
 static unsigned frameNo;
-static unsigned stDraws, stTexels, stPages, stUploads, stMisses;
+static unsigned stDraws, stTexels, stPieces, stMisses, stCalls, stEvicted;
 
 static inline uint32_t le32(uint32_t v) { return SDL_SwapLE32(v); }
 static inline unsigned le16(uint16_t v) { return SDL_SwapLE16(v); }
+
+static void release(void);
 
 /* ---- command capture (called from the emulation, same thread) ---- */
 static int room(int count)
@@ -96,6 +100,7 @@ void hires_enable(int on)
 	} else {
 		wiiustation_gpu_cmd_hook = NULL;
 		wiiustation_gpu_upload_hook = NULL;
+		release();                                       /* the menu gets the memory back */
 	}
 	ncmds = 0;
 }
@@ -109,7 +114,7 @@ static uint16_t *shadow;               /* 1024x512, little-endian as the core ke
 #define TILES (16 * 32)                /* 64x16 pieces of VRAM */
 static uint32_t ver[TILES], counter;   /* change stamp of each piece */
 static uint8_t watched[TILES];         /* textures are read from it: kept level with the core */
-#define TFMT SDL_PIXELFORMAT_RGBA8888    /* textures filled by the CPU (16-bit ones came out wrong) */
+static uint8_t drawn[TILES];           /* inside a drawing area used this frame */
 static uint32_t lut[32768];            /* BGR555 -> RGBA8888, opaque */
 
 static inline int tile(int x, int y) { return ((x >> 6) & 15) | ((y >> 4) & 31) << 4; }
@@ -141,13 +146,13 @@ static void watch(int t)
 	ver[t] = ++counter;
 }
 
-/* after a frame: pieces that textures are read from, changed by the core in other ways (drawing into them) */
+/* after a frame: what the core drew into pieces textures are read from */
 static void shadow_sync(void)
 {
 	const uint16_t *v = wiiustation_gpu_vram();
 	if (!v) return;
 	for (int t = 0; t < TILES; t++) {
-		if (!watched[t]) continue;
+		if (!watched[t] || !drawn[t]) continue;
 		int x = (t & 15) * 64, y = (t >> 4) * 16, diff = 0;
 		for (int j = 0; j < 16 && !diff; j++)
 			diff = memcmp(shadow + (y + j) * 1024 + x, v + (y + j) * 1024 + x, 128);
@@ -155,6 +160,19 @@ static void shadow_sync(void)
 		copy_tile(t, v);
 		ver[t] = ++counter;
 	}
+}
+
+/* first pass: a draw can change VRAM anywhere in the drawing area */
+static int areaMarked;
+static void mark_area(void)
+{
+	if (areaMarked) return;
+	areaMarked = 1;
+	int x1 = ex[3] & 0x3ff, y1 = (ex[3] >> 10) & 0x1ff;
+	int x2 = ex[4] & 0x3ff, y2 = (ex[4] >> 10) & 0x1ff;
+	if (x2 < x1 || y2 < y1) return;
+	for (int ty = y1 >> 4; ty <= y2 >> 4; ty++)
+		for (int tx = x1 >> 6; tx <= x2 >> 6; tx++) drawn[(tx & 15) | (ty & 31) << 4] = 1;
 }
 
 static void shadow_upload(int x, int y, int w, int h, const uint8_t *px)
@@ -195,23 +213,24 @@ static void shadow_copy(int sx, int sy, int dx, int dy, int w, int h)
 }
 
 /* ---- what the first pass hands to the second ---- */
-static SDL_Texture **tq;               /* the texture of each textured draw, in order */
+typedef struct { SDL_Texture *t; float du, dv; } TexRef;   /* atlas texel = page texel + (du, dv) */
+static TexRef *tq;                     /* the texture of each textured draw, in order */
 static int tqn, tqcap, tqpos;
 static SDL_Rect *uq;                   /* where each image written to VRAM is in the upload texture */
 static int uqn, uqcap, uqpos;
 
-static void tq_push(SDL_Texture *t)
+static void tq_push(TexRef r)
 {
 	if (tqn == tqcap) {
 		int want = tqcap ? tqcap * 2 : 4096;
-		SDL_Texture **n = realloc(tq, want * sizeof(*n));
+		TexRef *n = realloc(tq, want * sizeof(*n));
 		if (!n) return;
 		tq = n;
 		tqcap = want;
 	}
-	tq[tqn++] = t;
+	tq[tqn++] = r;
 }
-static SDL_Texture *tq_pop(void) { return tqpos < tqn ? tq[tqpos++] : NULL; }
+static TexRef tq_pop(void) { TexRef none = { NULL, 0, 0 }; return tqpos < tqn ? tq[tqpos++] : none; }
 
 static void uq_push(SDL_Rect r)
 {
@@ -227,29 +246,29 @@ static void uq_push(SDL_Rect r)
 static SDL_Rect uq_pop(void) { SDL_Rect none = { 0, 0, 0, 0 }; return uqpos < uqn ? uq[uqpos++] : none; }
 
 /* images written to VRAM: packed into one 1024x1024 texture, sent once per frame */
-#define ATLAS_W 1024
-#define ATLAS_H 1024
-static uint32_t *atlas;
-static int ax, ay, ashelf;
+#define UP_W 1024
+#define UP_H 1024
+static uint32_t *upBuf;
+static int ux, uy, ushelf;
 
-static SDL_Rect atlas_place(int w, int h)
+static SDL_Rect up_place(int w, int h)
 {
 	SDL_Rect r = { 0, 0, 0, 0 };
-	if (!atlas || w > ATLAS_W || h > ATLAS_H) return r;
-	if (ax + w > ATLAS_W) { ay += ashelf; ax = 0; ashelf = 0; }
-	if (ay + h > ATLAS_H) return r;                          /* full: this one is not shown */
-	r.x = ax; r.y = ay; r.w = w; r.h = h;
-	ax += w;
-	if (h > ashelf) ashelf = h;
+	if (!upBuf || w > UP_W || h > UP_H) return r;
+	if (ux + w > UP_W) { uy += ushelf; ux = 0; ushelf = 0; }
+	if (uy + h > UP_H) return r;                             /* full: this one is not shown */
+	r.x = ux; r.y = uy; r.w = w; r.h = h;
+	ux += w;
+	if (h > ushelf) ushelf = h;
 	return r;
 }
 
-static void atlas_add(int w, int h, const uint8_t *px)
+static void up_add(int w, int h, const uint8_t *px)
 {
-	SDL_Rect r = atlas_place(w, h);
+	SDL_Rect r = up_place(w, h);
 	if (r.w) {
 		for (int j = 0; j < h; j++) {
-			uint32_t *o = atlas + (r.y + j) * ATLAS_W + r.x;
+			uint32_t *o = upBuf + (r.y + j) * UP_W + r.x;
 			const uint8_t *p = px + j * w * 2;
 			for (int i = 0; i < w; i++, p += 2) *o++ = lut[(p[0] | p[1] << 8) & 0x7fff];
 		}
@@ -258,45 +277,204 @@ static void atlas_add(int w, int h, const uint8_t *px)
 }
 
 /* the whole VRAM of the core (game start, state loaded) */
-static void atlas_add_vram(void)
+static void up_add_vram(void)
 {
 	const uint16_t *v = wiiustation_gpu_vram();
 	SDL_Rect none = { 0, 0, 0, 0 };
-	SDL_Rect r = v ? atlas_place(1024, 512) : none;
+	SDL_Rect r = v ? up_place(1024, 512) : none;
 	if (r.w) {
 		for (int j = 0; j < 512; j++) {
-			uint32_t *o = atlas + (r.y + j) * ATLAS_W + r.x;
+			uint32_t *o = upBuf + (r.y + j) * UP_W + r.x;
 			for (int i = 0; i < 1024; i++) *o++ = lut[le16(v[j * 1024 + i]) & 0x7fff];
 		}
 	}
 	uq_push(r);
 }
 
-/* ---- decoded texture pages ---- */
-#define NPAGES 160
+/* ---- texture atlases: square pieces of 16..256 texels, handed out by halving (buddy) ---- */
+#define NATLAS 4
+#define ATL 1024
+#define LEVELS 7                       /* 1024, 512, 256, 128, 64, 32, 16 */
+static SDL_Texture *atlas[NATLAS];
+static uint8_t *tree[NATLAS];          /* per level, per node: 0 free, 1 split, 2 used */
+static int levelOfs[LEVELS + 1];
+static uint32_t *lockPix[NATLAS];      /* open for writing in the first pass */
+static int lockPitch[NATLAS];
+
+static void tree_init(void)
+{
+	int o = 0;
+	for (int l = 0; l <= LEVELS; l++) { levelOfs[l] = o; o += 1 << (2 * l); }
+}
+static inline uint8_t *node(int a, int l, int ix, int iy) { return &tree[a][levelOfs[l] + iy * (1 << l) + ix]; }
+
+static int tree_find(int a, int l, int ix, int iy, int want, int *ox, int *oy)
+{
+	uint8_t *n = node(a, l, ix, iy);
+	if (*n == 2) return 0;
+	if (l == want) {
+		if (*n != 0) return 0;
+		*n = 2;
+		*ox = ix;
+		*oy = iy;
+		return 1;
+	}
+	if (*n == 0) {                                           /* split it */
+		*n = 1;
+		for (int k = 0; k < 4; k++) *node(a, l + 1, ix * 2 + (k & 1), iy * 2 + (k >> 1)) = 0;
+	}
+	for (int k = 0; k < 4; k++)
+		if (tree_find(a, l + 1, ix * 2 + (k & 1), iy * 2 + (k >> 1), want, ox, oy)) return 1;
+	return 0;
+}
+
+static void tree_free(int a, int l, int ix, int iy)
+{
+	*node(a, l, ix, iy) = 0;
+	while (l > 0) {                                          /* join four free halves again */
+		int px = ix >> 1, py = iy >> 1, all = 1;
+		for (int k = 0; k < 4; k++) all &= *node(a, l, px * 2 + (k & 1), py * 2 + (k >> 1)) == 0;
+		if (!all) break;
+		l--; ix = px; iy = py;
+		*node(a, l, ix, iy) = 0;
+	}
+}
+
+/* a piece of size s (power of two, 16..256): atlas number and its place, or -1 */
+static int piece_alloc(int s, int *x, int *y)
+{
+	int want = 0;
+	while ((ATL >> want) > s) want++;
+	for (int a = 0; a < NATLAS; a++) {
+		if (!atlas[a]) {
+			atlas[a] = SDL_CreateTexture(R, TFMT, SDL_TEXTUREACCESS_STREAMING, ATL, ATL);
+			if (!atlas[a]) return -1;
+			SDL_SetTextureScaleMode(atlas[a], SDL_ScaleModeNearest);
+			tree[a] = calloc(levelOfs[LEVELS], 1);
+			if (!tree[a]) { SDL_DestroyTexture(atlas[a]); atlas[a] = NULL; return -1; }
+		}
+		int ix, iy;
+		if (tree_find(a, 0, 0, 0, want, &ix, &iy)) {
+			*x = ix * (ATL >> want);
+			*y = iy * (ATL >> want);
+			return a;
+		}
+	}
+	return -1;
+}
+
+static void piece_free(int a, int x, int y, int s)
+{
+	int l = 0;
+	while ((ATL >> l) > s) l++;
+	tree_free(a, l, x / s, y / s);
+}
+
+/* pieces to give back after this frame (the frame's draws may still use them) */
+typedef struct { int a, x, y, s; } Later;
+static Later *later;
+static int nlater, caplater;
+
+static void free_later(int a, int x, int y, int s)
+{
+	if (nlater == caplater) {
+		int want = caplater ? caplater * 2 : 64;
+		Later *n = realloc(later, want * sizeof(*n));
+		if (!n) { piece_free(a, x, y, s); return; }
+		later = n;
+		caplater = want;
+	}
+	Later l = { a, x, y, s };
+	later[nlater++] = l;
+}
+
+/* ---- decoded textures: a page with a palette, the texel kind, in a piece of an atlas ---- */
+#define NENT 2048
+#define HASH 1024
 enum { V_ALL, V_OPQ, V_STP };          /* every texel / those without the semi-transparency bit / those with it */
 typedef struct {
 	uint32_t key, win;
-	int live;
+	int var, live;
 	unsigned frameUsed;
-	uint32_t cell[3][256];             /* stamp of each decoded cell, 0: not decoded */
-	SDL_Texture *t[3];
-} Page;
-static Page pages[NPAGES];
-static uint32_t stage[256 * 256];      /* decoded texels on their way to a texture */
+	int a, ax, ay, size, ox, oy;       /* piece: atlas, place, size; page texels ox..ox+size-1 (same for v) */
+	int next;                          /* hash chain */
+	uint32_t cell[256];                /* stamp of each decoded 16x16 cell of the page, 0: not decoded */
+} Ent;
+static Ent *ents;
+static int head[HASH];
+static int freeEnt[NENT], nfree;
 
-static void decode_rect(Page *pg, int var, int u0, int v0, int u1, int v1)
+static inline int hkey(uint32_t key, uint32_t win, int var) { return (int)((key * 2654435761u ^ win * 40503u ^ (uint32_t)var * 977u) >> 7) & (HASH - 1); }
+
+static void ents_reset(void)
 {
-	int tp = pg->key & 0x1ff, depth = (tp >> 7) & 3;
+	for (int h = 0; h < HASH; h++) head[h] = -1;
+	nfree = 0;
+	for (int i = NENT - 1; i >= 0; i--) { if (ents) ents[i].live = 0; freeEnt[nfree++] = i; }
+	for (int a = 0; a < NATLAS; a++) if (tree[a]) memset(tree[a], 0, levelOfs[LEVELS]);
+	nlater = 0;
+}
+
+static void ent_unlink(int i)
+{
+	int h = hkey(ents[i].key, ents[i].win, ents[i].var);
+	for (int *p = &head[h]; *p >= 0; p = &ents[*p].next)
+		if (*p == i) { *p = ents[i].next; break; }
+	ents[i].live = 0;
+	freeEnt[nfree++] = i;
+}
+
+/* the least recently used entry not used this frame goes, with its piece */
+static int evict_one(void)
+{
+	int best = -1;
+	for (int i = 0; i < NENT; i++) {
+		Ent *e = &ents[i];
+		if (!e->live || e->frameUsed == frameNo) continue;
+		if (best < 0 || e->frameUsed < ents[best].frameUsed) best = i;
+	}
+	if (best < 0) return 0;
+	piece_free(ents[best].a, ents[best].ax, ents[best].ay, ents[best].size);
+	ent_unlink(best);
+	stEvicted++;
+	return 1;
+}
+
+static int alloc_piece(int s, int *x, int *y)
+{
+	for (int tries = 0; tries < 256; tries++) {
+		int a = piece_alloc(s, x, y);
+		if (a >= 0) return a;
+		if (!evict_one()) return -1;
+	}
+	return -1;
+}
+
+static uint32_t *lock_atlas(int a)
+{
+	if (!lockPix[a]) {
+		void *p;
+		if (SDL_LockTexture(atlas[a], NULL, &p, &lockPitch[a]) < 0) return NULL;
+		lockPix[a] = p;
+	}
+	return lockPix[a];
+}
+
+static void decode_rect(Ent *e, int u0, int v0, int u1, int v1)
+{
+	uint32_t *dst = lock_atlas(e->a);
+	if (!dst) return;
+	int pitch = lockPitch[e->a] / 4;
+	int tp = e->key & 0x1ff, depth = (tp >> 7) & 3, var = e->var;
 	int bx = (tp & 15) * 64, by = ((tp >> 4) & 1) * 256;
-	int clut = pg->key >> 16, cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
-	uint32_t win = pg->win;
+	int clut = e->key >> 16, cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
+	uint32_t win = e->win;
 	int mx = (win & 31) * 8, my = (win >> 5 & 31) * 8, ox = (win >> 10 & 31) * 8, oy = (win >> 15 & 31) * 8;
 	const uint16_t *crow = shadow + cy * 1024;
 	for (int v = v0; v < v1; v++) {
 		int vv = (v & ~my) | (oy & my);
 		const uint16_t *row = shadow + ((by + vv) & 511) * 1024;
-		uint32_t *o = stage + (v - v0) * (u1 - u0);
+		uint32_t *o = dst + (e->ay + v - e->oy) * pitch + e->ax + (u0 - e->ox);
 		for (int u = u0; u < u1; u++) {
 			int uu = (u & ~mx) | (ox & mx);
 			unsigned t;
@@ -313,10 +491,7 @@ static void decode_rect(Page *pg, int var, int u0, int v0, int u1, int v1)
 			*o++ = show ? lut[t & 0x7fff] : 0;
 		}
 	}
-	/* sent now: the first pass draws nothing, so the GPU is not waited for (at most for the previous frame) */
-	SDL_Rect r = { u0, v0, u1 - u0, v1 - v0 };
-	SDL_UpdateTexture(pg->t[var], &r, stage, (u1 - u0) * 4);
-	stPages++;
+	stPieces++;
 	stTexels += (unsigned)((u1 - u0) * (v1 - v0));
 }
 
@@ -335,39 +510,28 @@ static uint32_t newest_range(int x, int y, int w)
 	return n;
 }
 
-static Page *new_page(uint32_t key, uint32_t win)
+/* the smallest aligned square (16..256) holding u0..u1 and v0..v1 */
+static int square(int u0, int v0, int u1, int v1, int *ox, int *oy)
 {
-	Page *pg = NULL;
-	for (int k = 0; k < NPAGES; k++) {                    /* not one this frame draws with */
-		Page *q = &pages[k];
-		if (q->frameUsed == frameNo) continue;
-		if (!q->live) { pg = q; break; }
-		if (!pg || q->frameUsed < pg->frameUsed) pg = q;
-	}
-	if (!pg) return NULL;
-	pg->key = key;
-	pg->win = win;
-	pg->live = 1;
-	memset(pg->cell, 0, sizeof(pg->cell));
-	return pg;
+	int s = 16;
+	while (s < 256 && ((u0 / s) != (u1 / s) || (v0 / s) != (v1 / s))) s *= 2;
+	*ox = u0 / s * s;
+	*oy = v0 / s * s;
+	return s;
 }
 
-/* first pass: the page's texture, decoded at least over texels u0..u1, v0..v1 (inclusive) */
-static SDL_Texture *texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
+/* first pass: the texture for page texels u0..u1, v0..v1 (inclusive), decoded where needed */
+static TexRef texture(int tp, int clut, int var, int u0, int v0, int u1, int v1)
 {
+	TexRef none = { NULL, 0, 0 };
+	if (!ents) return none;
 	int depth = (tp >> 7) & 3;
 	uint32_t key = (uint32_t)(tp & 0x19f) | (depth < 2 ? (uint32_t)clut << 16 : 0);   /* not the blending bits */
 	uint32_t win = ex[2] & 0xfffff;
-	Page *pg = NULL;
-	for (int k = 0; k < NPAGES; k++)
-		if (pages[k].live && pages[k].key == key && pages[k].win == win) { pg = &pages[k]; break; }
-	if (!pg && !(pg = new_page(key, win))) { stMisses++; return NULL; }
-	if (!pg->t[var]) {
-		pg->t[var] = SDL_CreateTexture(R, TFMT, SDL_TEXTUREACCESS_STREAMING, 256, 256);
-		if (!pg->t[var]) { stMisses++; return NULL; }
-		SDL_SetTextureScaleMode(pg->t[var], SDL_ScaleModeNearest);
-		memset(pg->cell[var], 0, sizeof(pg->cell[var]));
-	}
+	int h = hkey(key, win, var), i;
+	for (i = head[h]; i >= 0; i = ents[i].next)
+		if (ents[i].key == key && ents[i].win == win && ents[i].var == var) break;
+	Ent *e = i >= 0 ? &ents[i] : NULL;
 
 	int bx = (tp & 15) * 64, by = ((tp >> 4) & 1) * 256;
 	int shift = depth == 0 ? 2 : depth == 1 ? 1 : 0;
@@ -388,47 +552,115 @@ static SDL_Texture *texture(int tp, int clut, int var, int u0, int v0, int u1, i
 			if (n > base) base = n;
 		}
 	}
-	int dc0 = 16, dc1 = -1, dr0 = 16, dr1 = -1, stale = 0;
-	uint32_t *cs = pg->cell[var];
+
+	/* a piece big enough; moved to a new one (the old one kept until the frame is drawn) when it is not, or when
+	 * texels this frame already drew with have changed */
+	int fits = e && u0 >= e->ox && v0 >= e->oy && u1 < e->ox + e->size && v1 < e->oy + e->size;
+	int stale = 0;
+	if (e && fits && e->frameUsed == frameNo) {
+		for (int r = r0; r <= r1 && !stale; r++)
+			for (int c = c0; c <= c1; c++) {
+				uint32_t need = ver[tile((bx + ((c * 16) >> shift)) & 1023, by + r * 16)];
+				if (base > need) need = base;
+				uint32_t have = e->cell[r * 16 + c];
+				if (have && have < need) { stale = 1; break; }
+			}
+	}
+	if (!e || !fits || stale) {
+		int nu0 = u0, nv0 = v0, nu1 = u1, nv1 = v1;
+		if (e && !stale) {                                   /* grow: keep what it held */
+			if (e->ox < nu0) nu0 = e->ox;
+			if (e->oy < nv0) nv0 = e->oy;
+			if (e->ox + e->size - 1 > nu1) nu1 = e->ox + e->size - 1;
+			if (e->oy + e->size - 1 > nv1) nv1 = e->oy + e->size - 1;
+		}
+		int ox, oy, s = square(nu0, nv0, nu1, nv1, &ox, &oy), x, y;
+		if (!e) {
+			if (!nfree && !evict_one()) { stMisses++; return none; }
+			i = freeEnt[--nfree];
+			e = &ents[i];
+			e->key = key; e->win = win; e->var = var; e->live = 1; e->frameUsed = 0;
+			e->next = head[h];
+			head[h] = i;
+			e->a = -1;
+		}
+		unsigned keepUsed = e->frameUsed;
+		e->frameUsed = frameNo;                              /* not evicted to make room for itself */
+		int a = alloc_piece(s, &x, &y);
+		if (a < 0) {
+			if (e->a < 0) ent_unlink(i);
+			else e->frameUsed = keepUsed;
+			stMisses++;
+			return none;
+		}
+		if (e->a >= 0) {
+			if (keepUsed == frameNo) free_later(e->a, e->ax, e->ay, e->size);
+			else piece_free(e->a, e->ax, e->ay, e->size);
+		}
+		e->a = a; e->ax = x; e->ay = y; e->size = s; e->ox = ox; e->oy = oy;
+		memset(e->cell, 0, sizeof(e->cell));
+	}
+	e->frameUsed = frameNo;
+
+	int dc0 = 16, dc1 = -1, dr0 = 16, dr1 = -1;
 	for (int r = r0; r <= r1; r++)
 		for (int c = c0; c <= c1; c++) {
 			uint32_t need = ver[tile((bx + ((c * 16) >> shift)) & 1023, by + r * 16)];
 			if (base > need) need = base;
-			uint32_t have = cs[r * 16 + c];
+			uint32_t have = e->cell[r * 16 + c];
 			if (have && have >= need) continue;
-			if (have) stale = 1;
 			if (c < dc0) dc0 = c;
 			if (c > dc1) dc1 = c;
 			if (r < dr0) dr0 = r;
 			if (r > dr1) dr1 = r;
 		}
-	if (dc1 >= 0 && stale && pg->frameUsed == frameNo) {
-		/* changed under a texture already drawn with this frame: those draws keep theirs, this gets a new one */
-		pg->live = 0;
-		if (!new_page(key, win)) { stMisses++; return NULL; }
-		return texture(tp, clut, var, u0, v0, u1, v1);
-	}
-	pg->frameUsed = frameNo;
 	if (dc1 >= 0) {
-		decode_rect(pg, var, dc0 * 16, dr0 * 16, dc1 * 16 + 16, dr1 * 16 + 16);
+		decode_rect(e, dc0 * 16, dr0 * 16, dc1 * 16 + 16, dr1 * 16 + 16);
 		uint32_t st = counter ? counter : 1;
 		for (int r = dr0; r <= dr1; r++)
-			for (int c = dc0; c <= dc1; c++) cs[r * 16 + c] = st;
+			for (int c = dc0; c <= dc1; c++) e->cell[r * 16 + c] = st;
 	}
-	return pg->t[var];
+	TexRef ref = { atlas[e->a], (float)(e->ax - e->ox), (float)(e->ay - e->oy) };
+	return ref;
 }
 
-/* between the passes: the images written to VRAM go to the GPU, once */
+/* between the passes: the atlases written to and the images written to VRAM go to the GPU */
 static void send_textures(void)
 {
-	if (ay + ashelf > 0 && upTex) {
-		SDL_Rect r = { 0, 0, ATLAS_W, ay + ashelf };
-		SDL_UpdateTexture(upTex, &r, atlas, ATLAS_W * 4);
-		stUploads++;
+	for (int a = 0; a < NATLAS; a++)
+		if (lockPix[a]) { SDL_UnlockTexture(atlas[a]); lockPix[a] = NULL; }
+	if (uy + ushelf > 0 && upTex) {
+		SDL_Rect r = { 0, 0, UP_W, uy + ushelf };
+		SDL_UpdateTexture(upTex, &r, upBuf, UP_W * 4);
 	}
 }
 
-/* ---- setup ---- */
+/* ---- setup, and giving everything back ---- */
+static void release(void)
+{
+	if (!ready) return;
+	video_forget_texture(frameTex2);
+	SDL_Texture *all[4] = { vramTex, frameTex2, copyTex, upTex };
+	for (int i = 0; i < 4; i++) if (all[i]) SDL_DestroyTexture(all[i]);
+	vramTex = frameTex2 = copyTex = upTex = NULL;
+	for (int a = 0; a < NATLAS; a++) {
+		if (lockPix[a]) SDL_UnlockTexture(atlas[a]);
+		lockPix[a] = NULL;
+		if (atlas[a]) SDL_DestroyTexture(atlas[a]);
+		atlas[a] = NULL;
+		free(tree[a]);
+		tree[a] = NULL;
+	}
+	free(shadow); shadow = NULL;
+	free(upBuf); upBuf = NULL;
+	free(ents); ents = NULL;
+	free(cmds); cmds = NULL; capcmds = 0;
+	free(tq); tq = NULL; tqcap = 0;
+	free(uq); uq = NULL; uqcap = 0;
+	free(later); later = NULL; caplater = 0; nlater = 0;
+	ready = 0;
+}
+
 static int setup(SDL_Renderer *r)
 {
 	if (ready) return 1;
@@ -439,22 +671,17 @@ static int setup(SDL_Renderer *r)
 	vramTex = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, 1024 * SCALE, 512 * SCALE);
 	frameTex2 = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, 640 * SCALE, 512 * SCALE);
 	copyTex = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, 1024 * SCALE, 512 * SCALE);
-	upTex = SDL_CreateTexture(r, TFMT, SDL_TEXTUREACCESS_STREAMING, ATLAS_W, ATLAS_H);
+	upTex = SDL_CreateTexture(r, TFMT, SDL_TEXTUREACCESS_STREAMING, UP_W, UP_H);
 	shadow = malloc(1024 * 512 * 2);
-	atlas = malloc(ATLAS_W * ATLAS_H * 4);
-	if (!vramTex || !frameTex2 || !copyTex || !upTex || !shadow || !atlas) {
+	upBuf = malloc(UP_W * UP_H * 4);
+	ents = calloc(NENT, sizeof(Ent));
+	ready = 1;                                               /* so that release() frees what was made */
+	if (!vramTex || !frameTex2 || !copyTex || !upTex || !shadow || !upBuf || !ents) {
 		wlog("hires: no memory for the 2x picture (%s), 2x is off", SDL_GetError());
-		if (vramTex) SDL_DestroyTexture(vramTex);
-		if (frameTex2) SDL_DestroyTexture(frameTex2);
-		if (copyTex) SDL_DestroyTexture(copyTex);
-		if (upTex) SDL_DestroyTexture(upTex);
-		free(shadow);
-		free(atlas);
-		vramTex = frameTex2 = copyTex = upTex = NULL;
-		shadow = NULL;
-		atlas = NULL;
+		release();
 		failed = 1;
-		hires_enable(0);
+		wiiustation_gpu_cmd_hook = NULL;
+		wiiustation_gpu_upload_hook = NULL;
 		return 0;
 	}
 	SDL_Texture *all[4] = { vramTex, frameTex2, copyTex, upTex };
@@ -467,30 +694,54 @@ static int setup(SDL_Renderer *r)
 		cr |= cr >> 5; cg |= cg >> 5; cb |= cb >> 5;
 		lut[v] = cr << 24 | cg << 16 | cb << 8 | 0xff;
 	}
-	ready = 1;
+	tree_init();
+	ents_reset();
+	resync = 1;
 	wlog("hires: 2x GPU picture on (%dx%d VRAM, format %s)", 1024 * SCALE, 512 * SCALE, SDL_GetPixelFormatName(fmt));
 	return 1;
 }
 
-/* ---- drawing (second pass) ---- */
-static int curBlend = -1;               /* -1 opaque, 0-3 the PS1 semi-transparency modes */
+/* ---- drawing (second pass): consecutive draws with the same texture and blending go in one call ---- */
+enum { B_NONE, B_BLEND, B_ADD, B_SUB };
 static SDL_BlendMode subMode;
-static const int idx6[6] = { 0, 1, 2, 1, 2, 3 };
+static SDL_Vertex bv[4096];
+static int bi[6144];
+static int bnv, bni;
+static SDL_Texture *bTex;
+static int bBlend = -1;
 
-static void set_blend(int semi)
+static SDL_BlendMode sdl_blend(int b)
 {
-	int m = semi ? (int)((ex[1] >> 5) & 3) : -1;
-	if (m == curBlend) return;
-	curBlend = m;
-	switch (m) {
-	case -1: SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE); break;
-	case 0:  SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND); break;   /* B/2 + F/2: alpha 128 */
-	case 1:  SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_ADD); break;     /* B + F */
-	case 2:                                                                /* B - F */
-		if (SDL_SetRenderDrawBlendMode(R, subMode) < 0) SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
-		break;
-	case 3:  SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_ADD); break;     /* B + F/4: alpha 64 */
+	return b == B_BLEND ? SDL_BLENDMODE_BLEND : b == B_ADD ? SDL_BLENDMODE_ADD : b == B_SUB ? subMode : SDL_BLENDMODE_NONE;
+}
+
+static void flush(void)
+{
+	if (!bni) return;
+	if (bTex) SDL_SetTextureBlendMode(bTex, sdl_blend(bBlend));
+	else SDL_SetRenderDrawBlendMode(R, sdl_blend(bBlend));
+	SDL_RenderGeometry(R, bTex, bv, bnv, bi, bni);
+	stCalls++;
+	bnv = bni = 0;
+}
+
+static void add(SDL_Texture *t, int blend, const SDL_Vertex *v, int nv)
+{
+	if (t != bTex || blend != bBlend || bnv + 4 > (int)(sizeof(bv) / sizeof(bv[0]))) {
+		flush();
+		bTex = t;
+		bBlend = blend;
 	}
+	static const int idx6[6] = { 0, 1, 2, 1, 2, 3 };
+	for (int k = 0; k < (nv == 4 ? 6 : 3); k++) bi[bni++] = bnv + idx6[k];
+	for (int k = 0; k < nv; k++) bv[bnv++] = v[k];
+}
+
+static int semi_blend(int semi)
+{
+	if (!semi) return B_NONE;
+	int m = (ex[1] >> 5) & 3;
+	return m == 0 ? B_BLEND : m == 2 ? B_SUB : B_ADD;
 }
 static Uint8 semi_alpha(int semi)
 {
@@ -501,7 +752,9 @@ static Uint8 semi_alpha(int semi)
 
 static void set_clip(void)
 {
+	areaMarked = 0;
 	if (pass == 0) return;
+	flush();
 	int x1 = ex[3] & 0x3ff, y1 = (ex[3] >> 10) & 0x1ff;
 	int x2 = ex[4] & 0x3ff, y2 = (ex[4] >> 10) & 0x1ff;
 	SDL_Rect c = { x1 * SCALE, y1 * SCALE, (x2 - x1 + 1) * SCALE, (y2 - y1 + 1) * SCALE };
@@ -517,7 +770,7 @@ static SDL_Color col(uint32_t c, Uint8 a) { SDL_Color k = { (Uint8)c, (Uint8)(c 
 
 static void poly(const uint32_t *w, int cmd)
 {
-	if (pass == 0) return;
+	if (pass == 0) { mark_area(); return; }
 	int quad = cmd & 8, gour = cmd & 0x10, semi = cmd & 2, nv = quad ? 4 : 3;
 	int step = gour ? 2 : 1;
 	Uint8 a = semi_alpha(semi);
@@ -530,13 +783,12 @@ static void poly(const uint32_t *w, int cmd)
 		v[i].color = col(c, a);
 		v[i].tex_coord.x = v[i].tex_coord.y = 0;
 	}
-	set_blend(semi);
-	SDL_RenderGeometry(R, NULL, v, nv, idx6, quad ? 6 : 3);
+	add(NULL, semi_blend(semi), v, nv);
 }
 
 static void line(uint32_t c0, uint32_t p0, uint32_t c1, uint32_t p1, int semi)
 {
-	if (pass == 0) return;
+	if (pass == 0) { mark_area(); return; }
 	float x0 = vx(p0), y0 = vy(p0), x1 = vx(p1), y1 = vy(p1);
 	/* one PS1 pixel wide: a quad around the line, with the ends covered */
 	float dx = x1 - x0, dy = y1 - y0;
@@ -552,35 +804,34 @@ static void line(uint32_t c0, uint32_t p0, uint32_t c1, uint32_t p1, int semi)
 		{ { x1 + ex_ + nx, y1 + ey + ny }, col(c1, a), { 0, 0 } },
 		{ { x1 + ex_ - nx, y1 + ey - ny }, col(c1, a), { 0, 0 } },
 	};
-	set_blend(semi);
-	SDL_RenderGeometry(R, NULL, v, 4, idx6, 6);
+	add(NULL, semi_blend(semi), v, 4);
 }
 
 static void rect(int x, int y, int w, int h, uint32_t c, int semi)
 {
-	if (pass == 0 || w <= 0 || h <= 0) return;
+	if (w <= 0 || h <= 0) return;
+	if (pass == 0) { mark_area(); return; }
 	Uint8 a = semi_alpha(semi);
 	SDL_Color k = col(c, a);
 	float x0 = (float)(x + offx()) * SCALE, y0 = (float)(y + offy()) * SCALE;
 	float x1 = x0 + w * SCALE, y1 = y0 + h * SCALE;
 	SDL_Vertex v[4] = { { { x0, y0 }, k, { 0, 0 } }, { { x1, y0 }, k, { 0, 0 } }, { { x0, y1 }, k, { 0, 0 } }, { { x1, y1 }, k, { 0, 0 } } };
-	set_blend(semi);
-	SDL_RenderGeometry(R, NULL, v, 4, idx6, 6);
+	add(NULL, semi_blend(semi), v, 4);
 }
 
-/* textured triangles/quads (nv 3 or 4) and rectangles: two draws when semi-transparent */
+/* textured triangles/quads (nv 3 or 4) and rectangles, tex_coord in page texels: two draws when semi-transparent */
 static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 {
-	int ni = nv == 4 ? 6 : 3;
 	if (pass == 0) {
-		float fu0 = 1, fv0 = 1, fu1 = 0, fv1 = 0;
+		mark_area();
+		float fu0 = 256, fv0 = 256, fu1 = 0, fv1 = 0;
 		for (int i = 0; i < nv; i++) {
 			if (v[i].tex_coord.x < fu0) fu0 = v[i].tex_coord.x;
 			if (v[i].tex_coord.x > fu1) fu1 = v[i].tex_coord.x;
 			if (v[i].tex_coord.y < fv0) fv0 = v[i].tex_coord.y;
 			if (v[i].tex_coord.y > fv1) fv1 = v[i].tex_coord.y;
 		}
-		int u0 = (int)(fu0 * 256), v0 = (int)(fv0 * 256), u1 = (int)(fu1 * 256), v1 = (int)(fv1 * 256);
+		int u0 = (int)fu0, v0 = (int)fv0, u1 = (int)fu1, v1 = (int)fv1;
 		if (u1 > 255) u1 = 255;
 		if (v1 > 255) v1 = 255;
 		if (!semi) tq_push(texture(tp, clut, V_ALL, u0, v0, u1, v1));
@@ -591,19 +842,25 @@ static void draw_textured(SDL_Vertex *v, int nv, int tp, int clut, int semi)
 		stDraws++;
 		return;
 	}
-	SDL_Texture *t = tq_pop();
-	if (t) {
-		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-		SDL_RenderGeometry(R, t, v, nv, idx6, ni);
+	SDL_Vertex w[4];
+	TexRef t = tq_pop();
+	for (int i = 0; i < nv; i++) {
+		w[i] = v[i];
+		w[i].tex_coord.x = (v[i].tex_coord.x + t.du) / (float)ATL;
+		w[i].tex_coord.y = (v[i].tex_coord.y + t.dv) / (float)ATL;
 	}
+	if (t.t) add(t.t, B_BLEND, w, nv);
 	if (!semi) return;
 	t = tq_pop();
-	if (!t) return;
-	int m = (ex[1] >> 5) & 3;
+	if (!t.t) return;
 	Uint8 a = semi_alpha(1);
-	for (int i = 0; i < nv; i++) v[i].color.a = a;
-	SDL_SetTextureBlendMode(t, m == 0 ? SDL_BLENDMODE_BLEND : m == 2 ? subMode : SDL_BLENDMODE_ADD);
-	SDL_RenderGeometry(R, t, v, nv, idx6, ni);
+	for (int i = 0; i < nv; i++) {
+		w[i] = v[i];
+		w[i].color.a = a;
+		w[i].tex_coord.x = (v[i].tex_coord.x + t.du) / (float)ATL;
+		w[i].tex_coord.y = (v[i].tex_coord.y + t.dv) / (float)ATL;
+	}
+	add(t.t, semi_blend(1), w, nv);
 }
 
 static SDL_Color tcol(uint32_t c, int raw)
@@ -628,8 +885,8 @@ static void tpoly(const uint32_t *w, int cmd)
 		v[i].position.x = vx(p);
 		v[i].position.y = vy(p);
 		v[i].color = tcol(c, raw);
-		v[i].tex_coord.x = (float)(t & 0xff) / 256.0f;
-		v[i].tex_coord.y = (float)((t >> 8) & 0xff) / 256.0f;
+		v[i].tex_coord.x = (float)(t & 0xff);
+		v[i].tex_coord.y = (float)((t >> 8) & 0xff);
 	}
 	draw_textured(v, nv, tp, clut, semi);
 }
@@ -640,10 +897,15 @@ static void trect(int x, int y, int w, int h, uint32_t c, uint32_t uvclut, int c
 	SDL_Color k = tcol(c, cmd & 1);
 	float x0 = (float)(x + offx()) * SCALE, y0 = (float)(y + offy()) * SCALE;
 	float x1 = x0 + w * SCALE, y1 = y0 + h * SCALE;
-	float u0 = (float)(uvclut & 0xff) / 256.0f, v0 = (float)((uvclut >> 8) & 0xff) / 256.0f;
-	float u1 = u0 + w / 256.0f, v1 = v0 + h / 256.0f;
+	float u0 = (float)(uvclut & 0xff), v0 = (float)((uvclut >> 8) & 0xff);
+	float u1 = u0 + w, v1 = v0 + h;
+	/* the texels used end one before u1 / v1 */
 	SDL_Vertex v[4] = { { { x0, y0 }, k, { u0, v0 } }, { { x1, y0 }, k, { u1, v0 } },
 	                    { { x0, y1 }, k, { u0, v1 } }, { { x1, y1 }, k, { u1, v1 } } };
+	if (pass == 0) {
+		v[1].tex_coord.x = v[3].tex_coord.x = u1 - 1;
+		v[2].tex_coord.y = v[3].tex_coord.y = v1 - 1;
+	}
 	draw_textured(v, 4, ex[1] & 0x1ff, uvclut >> 16, cmd & 2);
 }
 
@@ -652,9 +914,9 @@ static void put_image(int x, int y, int w, int h)
 {
 	SDL_Rect src = uq_pop();
 	if (!src.w) return;
+	flush();
 	SDL_Rect dst = { x * SCALE, y * SCALE, w * SCALE, h * SCALE };
 	SDL_RenderSetClipRect(R, NULL);
-	set_blend(0);
 	SDL_RenderCopy(R, upTex, &src, &dst);
 	set_clip();
 }
@@ -666,10 +928,10 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	if (sy + h > 512) h = 512 - sy;
 	if (dy + h > 512) h = 512 - dy;
 	if (w <= 0 || h <= 0) return;
+	flush();
 	SDL_Rect a = { sx * SCALE, sy * SCALE, w * SCALE, h * SCALE }, t = { 0, 0, w * SCALE, h * SCALE };
 	SDL_Rect b = { dx * SCALE, dy * SCALE, w * SCALE, h * SCALE };
 	SDL_RenderSetClipRect(R, NULL);
-	set_blend(0);
 	SDL_SetRenderTarget(R, copyTex);
 	SDL_RenderCopy(R, vramTex, &a, &t);
 	SDL_SetRenderTarget(R, vramTex);
@@ -693,8 +955,9 @@ static void replay(void)
 			int w = ((s & 0x3ff) + 15) & ~15, h = (s >> 16) & 0x1ff;
 			if (pass == 0) shadow_fill(x, y, w, h, w0);
 			else {
+				flush();
 				SDL_RenderSetClipRect(R, NULL);
-				set_blend(0);
+				SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
 				SDL_SetRenderDrawColor(R, w0 & 0xff, (w0 >> 8) & 0xff, (w0 >> 16) & 0xff, 255);
 				SDL_Rect rr = { x * SCALE, y * SCALE, w * SCALE, h * SCALE };
 				SDL_RenderFillRect(R, &rr);
@@ -751,7 +1014,7 @@ static void replay(void)
 			if (i + n > ncmds) break;
 			if (pass == 0) {
 				shadow_upload(x, y, w, h, (const uint8_t *)(cmds + i + 3));
-				atlas_add(w, h, (const uint8_t *)(cmds + i + 3));
+				up_add(w, h, (const uint8_t *)(cmds + i + 3));
 			} else {
 				put_image(x, y, w, h);
 			}
@@ -761,6 +1024,7 @@ static void replay(void)
 		}
 		i += n;
 	}
+	if (pass == 1) flush();
 }
 
 /* Draws the frame's commands and gives the picture (the display area at 2x).  0: use the normal frame. */
@@ -772,22 +1036,26 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	Uint64 t0 = SDL_GetPerformanceCounter();
 	frameNo++;
 	tqn = tqpos = uqn = uqpos = 0;
-	ax = ay = ashelf = 0;
+	ux = uy = ushelf = 0;
+	for (int k = 0; k < nlater; k++) piece_free(later[k].a, later[k].x, later[k].y, later[k].s);
+	nlater = 0;
 
 	/* first pass: CPU only */
 	int full = resync;
 	if (resync) {
 		resync = 0;
-		for (int k = 0; k < NPAGES; k++) pages[k].live = 0;
+		ents_reset();
 		memset(watched, 0, sizeof(watched));
 		const uint16_t *v = wiiustation_gpu_vram();
 		if (v) memcpy(shadow, v, 1024 * 512 * 2);
 		bump(0, 0, 1024, 512);
-		atlas_add_vram();
+		up_add_vram();
 	}
+	memset(drawn, 0, sizeof(drawn));
 	uint32_t ex0[8];
 	memcpy(ex0, ex, sizeof(ex));
 	pass = 0;
+	areaMarked = 0;
 	replay();
 	shadow_sync();
 	Uint64 t1 = SDL_GetPerformanceCounter();
@@ -805,9 +1073,10 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 		                                     SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
 	memcpy(ex, ex0, sizeof(ex));
 	pass = 1;
+	bnv = bni = 0;
+	bTex = NULL;
+	bBlend = -1;
 	SDL_SetRenderTarget(R, vramTex);
-	curBlend = -2;
-	set_blend(0);
 	if (full) {                                              /* the core's whole VRAM, at 2x */
 		SDL_Rect src = uq_pop(), dst = { 0, 0, 1024 * SCALE, 512 * SCALE };
 		SDL_RenderSetClipRect(R, NULL);
@@ -849,7 +1118,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	SDL_SetRenderDrawBlendMode(R, prevBlend);
 	SDL_SetRenderDrawColor(R, pr, pg, pb, pa);
 
-	static unsigned frames, sDraws, sTexels, sPages, sMisses;
+	static unsigned frames, sDraws, sTexels, sPieces, sMisses, sCalls, sEvicted;
 	static double sPrep, sSend, sDraw, sAll, sMax;
 	double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
 	double ms = (double)(SDL_GetPerformanceCounter() - t0) * f;
@@ -858,21 +1127,23 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	sDraw += (double)(t3 - t2) * f;
 	sAll += ms;
 	if (ms > sMax) sMax = ms;
-	sDraws += stDraws; sTexels += stTexels; sPages += stPages; sMisses += stMisses;
+	sDraws += stDraws; sTexels += stTexels; sPieces += stPieces; sMisses += stMisses; sCalls += stCalls; sEvicted += stEvicted;
 	if (++frames % 600 == 1) {
 		int nf = frames > 600 ? 600 : (int)frames;
-		int nw = 0;
+		int nw = 0, live = 0, na = 0;
 		for (int t = 0; t < TILES; t++) nw += watched[t];
-		int live = 0;
-		for (int k = 0; k < NPAGES; k++) live += pages[k].live;
-		wlog("hires: frame %u, per frame: %.2f ms (CPU %.2f, sending %.2f, drawing %.2f; max %.2f), %u textured, "
-		     "%u texels decoded in %.1f pieces, %d of %d texture pages in use, %u draws without a page (in 600 frames); %d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
-		     frames, sAll / nf, sPrep / nf, sSend / nf, sDraw / nf, sMax, sDraws / nf, sTexels / nf, (double)sPages / nf, live, NPAGES, sMisses,
+		for (int k = 0; k < NENT; k++) live += ents[k].live;
+		for (int a = 0; a < NATLAS; a++) na += atlas[a] != NULL;
+		wlog("hires: frame %u, per frame: %.2f ms (CPU %.2f, sending %.2f, drawing %.2f; max %.2f), %u textured, %u GPU calls, "
+		     "%u texels decoded in %.1f pieces; %d textures in %d atlases, %u put out and %u draws without one (in 600 frames); "
+		     "%d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
+		     frames, sAll / nf, sPrep / nf, sSend / nf, sDraw / nf, sMax, sDraws / nf, sCalls / nf, sTexels / nf,
+		     (double)sPieces / nf, live, na, sEvicted, sMisses,
 		     ncmds, dropped ? " (dropped some)" : "", nw, sx, sy, pw, ph, px, py, w, h);
 		sPrep = sSend = sDraw = sAll = sMax = 0;
-		sDraws = sTexels = sPages = sMisses = 0;
+		sDraws = sTexels = sPieces = sMisses = sCalls = sEvicted = 0;
 	}
-	stDraws = stTexels = stPages = stUploads = stMisses = 0;
+	stDraws = stTexels = stPieces = stMisses = stCalls = stEvicted = 0;
 	ncmds = 0;
 	dropped = 0;
 	if (!shown) return 0;
