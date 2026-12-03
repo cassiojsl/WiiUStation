@@ -2521,7 +2521,7 @@ static void settings(void)
 {
 	if (usbfs_count() < 2) usbfs_mount();      /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_GAMESUSB2, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
-	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_AIMX, S_AIMY,
+	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_PADSLEEP, S_AIMX, S_AIMY,
 	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV,
 #ifdef WIIU_DEV
 	       S_DEV,
@@ -2531,7 +2531,7 @@ static void settings(void)
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "USB 2 games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
 		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen",
 		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
-		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
+		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Controllers turn off after", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
 		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...",
 #ifdef WIIU_DEV
 		"Dev...",
@@ -2628,7 +2628,7 @@ static void settings(void)
 			/* app-wide options are hidden while editing one game's settings */
 			if (game && (i == S_GAMES || i == S_SRC || i == S_GAMESUSB || i == S_GAMESUSB2 || i == S_VIEW || i == S_COVERS || i == S_RESUME || i == S_BGANIM ||
 			             i == S_FFWD || i == S_LANG || i == S_HOTKEYS || i == S_SFX || i == S_MUSIC || i == S_UPDATE ||
-			             i == S_AUTOSTART || i == S_ALLCOVERS || i == S_AUTOFIX || i == S_POINTER || i == S_RETRO || i == S_RESET)) continue;
+			             i == S_AUTOSTART || i == S_ALLCOVERS || i == S_AUTOFIX || i == S_POINTER || i == S_PADSLEEP || i == S_RETRO || i == S_RESET)) continue;
 			map[n] = i;
 			labels[n] = allLabels[i];
 			/* with both drives the two folders say which is which; with one, it is just "Games folder" */
@@ -2754,6 +2754,7 @@ static void settings(void)
 			case S_MTAP:   values[k] = cfg.multitap ? "On" : "Off"; break;
 			case S_P1FIRST: values[k] = cfg.p1first ? "Wii controllers" : "GamePad"; break;
 			case S_POINTER: values[k] = cfg.pointer == 0 ? "Off" : cfg.pointer == 1 ? "Automatic" : "TV sensor bar"; break;
+			case S_PADSLEEP: { static const char *t[] = { "Never", "5 minutes", "10 minutes", "15 minutes", "30 minutes", "1 hour" }; values[k] = t[cfg.padsleep]; break; }
 			case S_RUMBLE: values[k] = cfg.rumble ? "On" : "Off"; break;
 			case S_REGION: values[k] = cfg.region == 0 ? "Auto" : cfg.region == 1 ? "NTSC (60 Hz)" : "PAL (50 Hz)"; break;
 			case S_BIOS:   values[k] = cfg.bios_hle ? "Built-in" : "Auto"; break;
@@ -2943,6 +2944,10 @@ static void settings(void)
 		                if (cfg.pointer == 1) status("Point the Wii Remote at the GamePad. Its sensor bar is on only while a Wii Remote is connected and used.");
 		                else if (cfg.pointer == 2) status("Point the Wii Remote at the TV. Needs the sensor bar of the TV.");
 		                break;
+		case S_PADSLEEP: cfg.padsleep = (cfg.padsleep + 6 + dir) % 6;
+		                 wiiu_input_autosleep(cfg.padsleep);
+		                 status("How long a Wii Remote or Pro Controller stays on without any button pressed.");
+		                 break;
 		case S_CONTROLS: controls(); transition(); break;
 		case S_HOTKEYS:  hotkeys(); transition(); break;
 		case S_THEME:    cfg.theme = (cfg.theme + THEME_COUNT + dir) % THEME_COUNT; break;

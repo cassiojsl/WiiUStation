@@ -102,6 +102,7 @@ typedef struct {
 	int menumusic;      /* soft background music in the menus */
 	int hires_fast;     /* 640x480 frames: 0 full, 1 half the lines when slow (auto), 2 always */
 	int p1first;        /* player 1: 0 the GamePad (when on), 1 the first Pro/Classic/Wii Remote */
+	int padsleep;       /* controllers turn off after: 0 never, 1..5 = 5/10/15/30/60 minutes without input */
 	int pointer;        /* Wii Remote pointer in the menu: 0 off, 1 GamePad sensor bar, 2 TV sensor bar */
 	int wmap[16];       /* PSX button <- Wii Remote/Nunchuk button (WR_*), -1 none */
 	int region;         /* 0 auto, 1 NTSC, 2 PAL */
@@ -277,6 +278,7 @@ void wiiu_input_rumble(int idx, int on);
 void wiiu_input_reset_hotkey(void);
 void wiiu_input_sensor_bar(int mode);   /* 0 off, 1 GamePad, 2 TV */
 void wiiu_input_gun(int on);             /* light gun game: the Wii Remote aims (sensor bar on) */
+void wiiu_input_autosleep(int setting);   /* Wii Remote / Pro Controller inactivity timeout (cfg.padsleep) */
 void wiiu_input_pointer_menu(int on);   /* the Wii Remote pointer works in the menu only */
 void wiiu_home_button_ingame(int ingame);
 
