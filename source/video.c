@@ -44,6 +44,7 @@ static const void   *rawData;         /* the core's own frame of this call (vali
 static unsigned      rawW, rawH;
 static size_t        rawPitch;
 static int           frameIsHires;   /* the latest frame is the 2x texture of hires_frame(), not a frame of the ring */
+static unsigned      zoomMeasW, zoomMeasH;   /* the size the borders were last measured at while the 2x picture is shown */
 static unsigned      framesIn, framesNull;
 
 static TTF_Font     *osdFont, *fpsBig, *fpsSmall;
@@ -247,8 +248,10 @@ static void crop_rect(SDL_Rect *src)
 {
 	src->x = 0; src->y = 0; src->w = frameW; src->h = frameH;
 	if (cfg.aspect != WIIU_ASPECT_ZOOM) return;
-	int on = zc && zc->locked && zc->h == frameH;
-	float t = on ? zc->lockT : 0, b = on ? zc->lockB : 0;
+	/* the borders are measured on the core's frame (zc->h lines); the 2x picture has SCALE times as many */
+	int on = zc && zc->locked && (frameIsHires ? zc->h == (int)rawH : zc->h == frameH);
+	float k = (on && frameIsHires) ? (float)frameH / (float)zc->h : 1.0f;
+	float t = on ? zc->lockT * k : 0, b = on ? zc->lockB * k : 0;
 	cropT += (t - cropT) * 0.08f;                   /* one smooth move, once */
 	cropB += (b - cropB) * 0.08f;
 	src->y = (int)(cropT + 0.5f);
@@ -314,6 +317,11 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 			frameH = th;
 			haveFrame = 1;
 			frameIsHires = 1;
+			/* the automatic zoom (black bars off) measures the core's own frame, which is still there */
+			if (cfg.aspect == WIIU_ASPECT_ZOOM && ((n++ % 15) == 0 || w != zoomMeasW || h != zoomMeasH)) {
+				measure_borders(data, w, h, pitch);
+				zoomMeasW = w; zoomMeasH = h;
+			}
 			return;
 		}
 	}
