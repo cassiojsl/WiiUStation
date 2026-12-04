@@ -40,6 +40,9 @@ static int           texFmt = -1;
 static int           frameW = 320, frameH = 240;
 static int           lastFilter = -1;
 static int           haveFrame;
+static const void   *rawData;         /* the core's own frame of this call (valid until the next one): used by screenshots while the 2x picture is shown */
+static unsigned      rawW, rawH;
+static size_t        rawPitch;
 static int           frameIsHires;   /* the latest frame is the 2x texture of hires_frame(), not a frame of the ring */
 static unsigned      framesIn, framesNull;
 
@@ -301,6 +304,7 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 	static unsigned n;
 	if (!data || !w || !h) { framesNull++; return; }   /* duped frame */
 	framesIn++;
+	rawData = data; rawW = w; rawH = h; rawPitch = pitch;
 	{
 		/* experimental 2x picture drawn by the GPU: it takes the place of the core's frame */
 		void *t; int tw, th;
@@ -1227,30 +1231,21 @@ int video_save_frame(const char *path, int width)
 	/* conv holds the last frame as ARGB8888, frameW x frameH, stride frameW */
 	SDL_Surface *src, *dst;
 	int ok;
+	int sw = frameW, sh = frameH;
 	if (frameIsHires) {
-		/* the 2x picture is in a GPU texture: conv and lastRaw hold an older, smaller frame (using them
-		 * with the 2x size ran past their ends and froze the console), so the pixels are read from it */
-		if (!frameTex || frameW <= 0 || frameH <= 0 || frameW > 1280 || frameH > 1024) return 0;
-		SDL_Surface *g = SDL_CreateRGBSurfaceWithFormat(0, frameW, frameH, 32, SDL_PIXELFORMAT_ARGB8888);
-		if (!g) return 0;
-		SDL_Rect rr = { 0, 0, frameW, frameH };
-		SDL_Texture *prevT = SDL_GetRenderTarget(renderer);
-		SDL_SetRenderTarget(renderer, frameTex);
-		int rc = SDL_RenderReadPixels(renderer, &rr, SDL_PIXELFORMAT_ARGB8888, g->pixels, g->pitch);
-		SDL_SetRenderTarget(renderer, prevT);
-		SDL_Surface *o = g;
-		if (rc == 0 && width > 0) {            /* a preview (save state): width x 3/4, like the normal frame */
-			o = SDL_CreateRGBSurfaceWithFormat(0, width, width * 3 / 4, 32, SDL_PIXELFORMAT_ARGB8888);
-			if (o) SDL_BlitScaled(g, NULL, o, NULL);
-		}
-		ok = rc == 0 && o && IMG_SavePNG(o, path) == 0;
-		if (o && o != g) SDL_FreeSurface(o);
-		SDL_FreeSurface(g);
-		return ok;
+		/* The 2x picture is a GPU texture. Reading it back (SDL_RenderReadPixels) gives scrambled
+		 * pixels with this renderer, and conv / lastRaw held an older, smaller frame (using them with the
+		 * 2x size ran past their ends and froze the console). So a screenshot of a 2x picture is the
+		 * core's own frame, at its normal size. */
+		if (!rawData || !conv || !rawW || !rawH || rawW > TEX_W || rawH > TEX_H) return 0;
+		convert_frame(rawData, rawW, rawH, rawPitch);
+		sw = (int)rawW;
+		sh = (int)rawH;
+	} else {
+		if (!haveFrame || !conv) return 0;
+		if (tex565 && lastRaw) convert_frame(lastRaw, frameW, frameH, lastPitch);   /* conv is not kept in this mode */
 	}
-	if (!haveFrame || !conv) return 0;
-	if (tex565 && lastRaw) convert_frame(lastRaw, frameW, frameH, lastPitch);   /* conv is not kept in this mode */
-	src = SDL_CreateRGBSurfaceWithFormatFrom(conv, frameW, frameH, 32, frameW * 4,
+	src = SDL_CreateRGBSurfaceWithFormatFrom(conv, sw, sh, 32, sw * 4,
 	                                         SDL_PIXELFORMAT_ARGB8888);
 	if (!src) return 0;
 	if (width > 0) {
@@ -1259,8 +1254,8 @@ int video_save_frame(const char *path, int width)
 		if (dst) SDL_BlitScaled(src, NULL, dst, NULL);
 	} else {
 		/* full size, stretched to 4:3 like on screen */
-		int h = frameH, w = frameH * 4 / 3;
-		if (frameH <= 288) { h = frameH * 2; w = h * 4 / 3; }
+		int h = sh, w = sh * 4 / 3;
+		if (sh <= 288) { h = sh * 2; w = h * 4 / 3; }
 		dst = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
 		if (dst) SDL_BlitScaled(src, NULL, dst, NULL);
 	}
