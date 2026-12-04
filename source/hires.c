@@ -1419,6 +1419,46 @@ static void dump_save(SDL_Surface *s, const char *name)
 	if (SDL_SaveBMP(s, path) != 0) wlog("hires dump: %s: %s", path, SDL_GetError());
 }
 
+/* Reads the 2x VRAM texture back to the CPU.
+ * SDL's Wii U SDL_RenderReadPixels cannot be used as it is: it gives the surface's pitch, which GX2 counts
+ * in pixels, to SDL_ConvertPixels as a pitch in bytes, and starts at "y * pitch" bytes. So a read of a W x H
+ * rectangle returns, in its row r, the bytes that start at r * W of the real picture: every 4th returned row
+ * (r = 4 * k) is the real row k, complete. Only the real rows 0 .. H/4 - 1 can be reached that way.
+ * The 4 bands of H/4 rows are copied one by one to the top of a second texture and read from there. */
+static int read_vram_texture(uint32_t *out, int W, int H)
+{
+	Uint32 fmt = 0;
+	SDL_QueryTexture(vramTex, &fmt, NULL, NULL, NULL);
+	SDL_Texture *st = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, W, H);
+	uint32_t *tmp = (uint32_t *)malloc((size_t)W * H * 4);
+	if (!st || !tmp) {
+		if (st) SDL_DestroyTexture(st);
+		free(tmp);
+		SDL_SetError("no memory for the read-back");
+		return -1;
+	}
+	SDL_BlendMode oldBlend;
+	SDL_GetTextureBlendMode(vramTex, &oldBlend);
+	SDL_SetTextureBlendMode(vramTex, SDL_BLENDMODE_NONE);
+	SDL_Texture *prev = SDL_GetRenderTarget(R);
+	const int band = H / 4;
+	int rc = 0;
+	for (int j = 0; j < 4 && rc == 0; j++) {
+		SDL_SetRenderTarget(R, st);
+		SDL_Rect src = { 0, j * band, W, band }, dst = { 0, 0, W, band };
+		SDL_RenderCopy(R, vramTex, &src, &dst);
+		rc = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ARGB8888, tmp, W * 4);
+		if (rc == 0)
+			for (int k = 0; k < band; k++)
+				memcpy(out + (size_t)(j * band + k) * W, tmp + (size_t)(4 * k) * W, (size_t)W * 4);
+	}
+	SDL_SetRenderTarget(R, prev);
+	SDL_SetTextureBlendMode(vramTex, oldBlend);
+	SDL_DestroyTexture(st);
+	free(tmp);
+	return rc;
+}
+
 static void dump_write(void)
 {
 	wlog("hires dump %03d: writing starts", dumpNo);
@@ -1449,10 +1489,7 @@ static void dump_write(void)
 	uint8_t *a = malloc((size_t)W * H * 3);
 	if (t && a) {
 		wlog("hires dump %03d: reading the 2x texture", dumpNo);
-		SDL_Texture *prev = SDL_GetRenderTarget(R);
-		SDL_SetRenderTarget(R, vramTex);
-		int rc2 = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ARGB8888, t, W * 4);
-		SDL_SetRenderTarget(R, prev);
+		int rc2 = read_vram_texture(t, W, H);
 		wlog("hires dump %03d: 2x texture read (result %d)", dumpNo, rc2);
 		if (rc2 == 0) {
 			SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(t, W, H, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
