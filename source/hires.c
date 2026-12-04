@@ -30,6 +30,7 @@
 #include <coreinit/thread.h>
 #include <coreinit/cache.h>
 #include <gx2/mem.h>
+#include <gx2/event.h>
 #include "platform.h"
 
 extern void (*wiiustation_gpu_cmd_hook)(const uint32_t *list, int count);
@@ -1447,6 +1448,8 @@ static int read_vram_texture(uint32_t *out, int W, int H)
 		SDL_SetRenderTarget(R, st);
 		SDL_Rect src = { 0, j * band, W, band }, dst = { 0, 0, W, band };
 		SDL_RenderCopy(R, vramTex, &src, &dst);
+		SDL_RenderFlush(R);          /* the copy goes to the GPU ... */
+		GX2DrawDone();               /* ... and is finished before the CPU reads it (SDL's read does not wait) */
 		rc = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ARGB8888, tmp, W * 4);
 		if (rc == 0)
 			for (int k = 0; k < band; k++)
