@@ -1406,6 +1406,58 @@ static uint16_t *dumpVram;             /* the core's VRAM at the end of the fram
 static uint32_t dumpEx[8];
 static int dumpSx, dumpSy, dumpHres, dumpVres, dumpPx, dumpPy, dumpPw, dumpPh, dumpRgb24;
 static int dumpWords;
+/* file: "HCMD", count, then per frame: call number, word count, dropped flag, the 8 drawing-state words at its start, the words.
+ * the command lists of the last frames (the 2x picture is built from them), saved with the dump so the
+ * commands that drew or erased something can be found offline */
+#define DUMP_RING 8
+static struct { uint32_t *w; int n, cap, dropped; unsigned call; uint32_t ex0[8]; } cring[DUMP_RING];
+static int cringPos;
+static unsigned hiresCalls;
+static uint8_t *dumpBlob;               /* what goes to <n>-cmds.bin: "HCMD", count, then per frame: call, words, dropped, words... */
+static size_t dumpBlobLen;
+
+static void ring_push(const uint32_t *w, int n, int dropped_)
+{
+	int i = cringPos++ % DUMP_RING;
+	if (n > cring[i].cap) {
+		uint32_t *nw = (uint32_t *)realloc(cring[i].w, (size_t)n * 4);
+		if (!nw) { cring[i].n = 0; return; }
+		cring[i].w = nw;
+		cring[i].cap = n;
+	}
+	memcpy(cring[i].w, w, (size_t)n * 4);
+	cring[i].n = n;
+	cring[i].dropped = dropped_;
+	cring[i].call = hiresCalls;
+	memcpy(cring[i].ex0, exNext, sizeof(exNext));      /* the drawing state where this frame starts */
+}
+
+static void ring_snapshot(void)         /* oldest first */
+{
+	free(dumpBlob);
+	dumpBlob = NULL;
+	dumpBlobLen = 0;
+	int cnt = cringPos < DUMP_RING ? cringPos : DUMP_RING;
+	size_t total = 8;
+	for (int k = 0; k < cnt; k++) total += 12 + 32 + (size_t)cring[(cringPos - cnt + k) % DUMP_RING].n * 4;
+	uint8_t *b = (uint8_t *)malloc(total);
+	if (!b) return;
+	uint32_t *o = (uint32_t *)b;
+	*o++ = 0x444d4348;                  /* "HCMD" (little-endian file: 48 43 4d 44) */
+	*o++ = (uint32_t)cnt;
+	for (int k = 0; k < cnt; k++) {
+		int i = (cringPos - cnt + k) % DUMP_RING;
+		*o++ = cring[i].call;
+		*o++ = (uint32_t)cring[i].n;
+		*o++ = (uint32_t)cring[i].dropped;
+		memcpy(o, cring[i].ex0, 32);
+		o += 8;
+		memcpy(o, cring[i].w, (size_t)cring[i].n * 4);
+		o += cring[i].n;
+	}
+	dumpBlob = b;
+	dumpBlobLen = total;
+}
 
 void hires_dump_request(void)
 {
@@ -1473,6 +1525,12 @@ static void dump_write(void)
 	FILE *f = fopen(path, "wb");
 	if (f) { fwrite(dumpVram, 1, 1024 * 512 * 2, f); fclose(f); }
 	wlog("hires dump %03d: ps1.vram %s", dumpNo, f ? "written" : "NOT written");
+	if (dumpBlob) {
+		snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-cmds.bin", dumpNo);
+		f = fopen(path, "wb");
+		if (f) { fwrite(dumpBlob, 1, dumpBlobLen, f); fclose(f); }
+		wlog("hires dump %03d: cmds.bin %s (%u bytes)", dumpNo, f ? "written" : "NOT written", (unsigned)dumpBlobLen);
+	}
 	uint32_t *px = malloc(1024 * 512 * 4);
 	if (px) {
 		for (int i = 0; i < 1024 * 512; i++) {
@@ -1558,6 +1616,10 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	wcmds = cmds; wcap = capcmds;
 	job.n = ncmds; job.dropped = dropped;
 	cmds = tb; capcmds = tc;
+#ifdef WIIU_DEV
+	hiresCalls++;
+	ring_push(wcmds, job.n, job.dropped);      /* this frame's commands, kept for the dump */
+#endif
 	ncmds = 0; dropped = 0;
 	job.full = resync;
 	resync = 0;
@@ -1575,6 +1637,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 			dumpSx = job.sx; dumpSy = job.sy; dumpHres = job.hres; dumpVres = job.vres;
 			dumpPx = job.px; dumpPy = job.py; dumpPw = job.pw; dumpPh = job.ph;
 			dumpRgb24 = job.rgb24; dumpWords = job.n;
+			ring_snapshot();
 			dumpStage = 2;
 			wlog("hires dump: VRAM copied (%d command words, source %d,%d, %d x %d)", dumpWords, dumpSx, dumpSy, dumpHres, dumpVres);
 		} else { dumpStage = 0; wlog("hires dump: no memory or no VRAM for the copy"); }
