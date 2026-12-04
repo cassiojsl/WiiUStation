@@ -2361,8 +2361,10 @@ static int watchdog_thread(void *ud)
 				struct mallinfo mi = mallinfo();
 				unsigned cyc = 0, pc = wiiustation_ps1_state(&cyc);
 				beatAt = now;
-				wlog("beat %us frames %u stage: %s; PS1 pc=%08x cycle=%u; malloc in use %u KB", (unsigned)(now / 1000), wdFrames, wdStage, pc, cyc,
-				     (unsigned)(mi.uordblks >> 10));
+				char cdTxt[220];
+				wiiustation_cd_info(cdTxt, sizeof(cdTxt));      /* read-only: the disc's state (XA / audio track playing) every 2 s */
+				wlog("beat %us frames %u stage: %s; PS1 pc=%08x cycle=%u; malloc in use %u KB; cd: %s", (unsigned)(now / 1000), wdFrames, wdStage, pc, cyc,
+				     (unsigned)(mi.uordblks >> 10), cdTxt);
 			}
 			if (cfg.dev_livelog) wlog_checkpoint();
 		}
