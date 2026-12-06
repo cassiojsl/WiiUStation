@@ -732,3 +732,4 @@
 749|Chiude WiiUStation e torna al menu Wii U.
 750|Sinistra / Destra: categorie   Su / Giù: elementi
 751|Lo sfondo animato del menu: forme, onde, neve o spento. Solo nel menu.
+752|Svuota cache icone

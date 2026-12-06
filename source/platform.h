@@ -368,6 +368,8 @@ typedef struct { unsigned id, total, unlocked; char title[96]; char icon[192]; }
 void ra_progress_fetch(void);
 void ra_icon_needed(const char *path);   /* shown now but not on the card: downloaded next */
 void *ra_icon_from_memory(const char *path);   /* an icon fetched while the game ran (SDL_Surface *), or NULL */
+unsigned long ra_badges_size(void);  /* bytes the icon cache takes on the card */
+void ra_badges_clear(void);          /* empties the icon cache (they are downloaded again when needed) */
 void ra_icons_shown(void);          /* an achievements screen shows icons now: they are downloaded only then */
 int  ra_progress_state(void);         /* 0 nothing asked, 1 loading, 2 ready, -1 failed */
 const char *ra_progress_error(void);

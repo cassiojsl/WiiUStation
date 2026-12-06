@@ -732,3 +732,4 @@
 749|Schließt WiiUStation und kehrt zum Wii U-Menü zurück.
 750|Links / Rechts: Kategorien   Oben / Unten: Einträge
 751|Der bewegte Hintergrund des Menüs: Formen, Wellen, Schnee oder aus. Nur im Menü.
+752|Symbol-Cache leeren
