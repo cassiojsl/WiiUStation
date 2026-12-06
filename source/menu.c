@@ -5237,10 +5237,11 @@ static void cheats_warning(void)
 		draw_background();
 		draw_header(NULL, 0);
 		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
-		SDL_Rect ok = { 640 - 130, 430, 260, 70 };
-		rrect(140, 200, 1000, 330, 26, card, 240);
-		text(fontTitle, 640, 260, "Warning", WHITE, 1);
-		text_wrap(fontItem, 640, 320, 880, "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", GREY);
+		SDL_Rect ok = { 640 - 130, 500, 260, 70 };
+		rrect(140, 160, 1000, 440, 26, card, 240);
+		text(fontTitle, 640, 225, "Warning", WHITE, 1);
+		text_wrap(fontItem, 640, 280, 880, "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", GREY);
+		text_wrap(fontSmall, 640, 420, 880, "Back up your saves first. If a game misbehaves, turn the cheats off.", DIM);
 		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
 		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
 		present();
@@ -5358,13 +5359,13 @@ static int softcore_notice(void)
 	T.down = T.tapped = 0;
 	transition();
 	for (;;) {
-		SDL_Rect ok = { 640 - 130, 470, 260, 70 };
+		SDL_Rect ok = { 640 - 130, 500, 260, 70 };
 		poll_touch();
 		uint32_t b = poll_buttons();
 		draw_background();
 		draw_header(NULL, 0);
 		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
-		rrect(140, 170, 1000, 400, 26, card, 240);
+		rrect(140, 160, 1000, 440, 26, card, 240);
 		text(fontTitle, 640, 230, "Softcore only", WHITE, 1);
 		int y = text_wrap(fontSmall, 640, 295, 900, "WiiUStation supports only softcore achievements: hardcore mode is not available.", GREY);
 		text_wrap(fontSmall, 640, y + 12, 900, "Save states and cheats keep working, and your unlocks count as softcore.", GREY);

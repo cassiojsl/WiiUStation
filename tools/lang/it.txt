@@ -735,3 +735,4 @@
 752|Avviso
 753|L'uso dei trucchi può avere effetti imprevedibili sui giochi, causando blocchi, difetti grafici e corruzione dei salvataggi.
 754|OK
+755|Fai prima una copia dei tuoi salvataggi. Se un gioco dà problemi, disattiva i trucchi.

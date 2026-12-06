@@ -704,3 +704,4 @@
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Lo sfondo animato del menu: forme, onde, neve o spento. Solo nel menu." },
 { "Warning", "Avviso" },
 { "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "L'uso dei trucchi può avere effetti imprevedibili sui giochi, causando blocchi, difetti grafici e corruzione dei salvataggi." },
+{ "Back up your saves first. If a game misbehaves, turn the cheats off.", "Fai prima una copia dei tuoi salvataggi. Se un gioco dà problemi, disattiva i trucchi." },

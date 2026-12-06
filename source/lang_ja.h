@@ -732,3 +732,4 @@
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "メニューの動く背景：図形、波、雪、またはオフ。メニューのみ。" },
 { "Warning", "警告" },
 { "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "チートを使用すると、ゲームに予期しない影響が出ることがあり、フリーズ、画面の乱れ、セーブデータの破損が起こる場合があります。" },
+{ "Back up your saves first. If a game misbehaves, turn the cheats off.", "先にセーブデータをバックアップしてください。ゲームの動作がおかしい場合は、チートをオフにしてください。" },

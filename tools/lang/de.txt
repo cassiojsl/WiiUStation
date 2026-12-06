@@ -735,3 +735,4 @@
 752|Warnung
 753|Die Verwendung von Cheats kann unvorhersehbare Auswirkungen auf Spiele haben und zu Abstürzen, Grafikfehlern und beschädigten Spielständen führen.
 754|OK
+755|Sichere zuerst deine Spielstände. Wenn ein Spiel Probleme macht, schalte die Cheats aus.

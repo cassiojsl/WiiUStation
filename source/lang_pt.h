@@ -79,6 +79,7 @@
 { "B: stop", "B: parar" },
 { "BIOS files", "Arquivos da BIOS" },
 { "Back", "Voltar" },
+{ "Back up your saves first. If a game misbehaves, turn the cheats off.", "Faça backup dos seus saves antes. Se um jogo se comportar mal, desative as trapaças." },
 { "Background animation", "Animação do fundo" },
 { "Background colour", "Cor do fundo" },
 { "Background style", "Estilo do fundo" },

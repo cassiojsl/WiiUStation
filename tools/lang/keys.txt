@@ -753,3 +753,4 @@ The moving background of the menu: shapes, waves, snow or off. Menu only.
 Warning
 Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.
 OK
+Back up your saves first. If a game misbehaves, turn the cheats off.
