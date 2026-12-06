@@ -1,0 +1,30 @@
+diff --git a/libpcsxcore/cdrom.c b/libpcsxcore/cdrom.c
+index f59d9a45..d8b77d3c 100644
+--- a/libpcsxcore/cdrom.c
++++ b/libpcsxcore/cdrom.c
+@@ -945,6 +945,14 @@ void cdrInterrupt(void) {
+ 			break;
+ 
+ 		case CdlPause:
++			/* WiiUStation: a SeekL/SeekP whose second answer was cancelled by a newer command (see cdrWrite1) left
++			 * the drive in SEEK for good, and then every Pause was refused: Resident Evil 3 asked for it in a loop
++			 * (black screen, music playing). When this Pause runs, no seek can still be pending (the one command in
++			 * progress is this one), so a seek with nothing reading is a dead one: end it */
++			if (cdr.DriveState == DRIVESTATE_SEEK && !cdr.Reading) {
++				SetPlaySeekRead(cdr.StatP, 0);
++				cdr.DriveState = DRIVESTATE_STANDBY;
++			}
+ 			if (cdr.DriveState == DRIVESTATE_SEEK) {
+ 				error = ERROR_NOTREADY;
+ 				goto set_error;
+@@ -1549,6 +1557,10 @@ void cdrWrite1(unsigned char rt) {
+ 			// cancel 2nd response
+ 			CDR_LOG_I("cancel cmd %02x 2nd response\n",
+ 				  cdr.CmdInProgress & 0xff);
++			if (cdr.DriveState == DRIVESTATE_SEEK && !cdr.Reading) {   /* WiiUStation: the seek's end was this answer */
++				SetPlaySeekRead(cdr.StatP, 0);
++				cdr.DriveState = DRIVESTATE_STANDBY;
++			}
+ 			cdr.CmdInProgress = rt;
+ 			set_event(PSXINT_CDR, 20000);
+ 		}
