@@ -732,3 +732,6 @@
 749|Sluit WiiUStation en gaat terug naar het Wii U-menu.
 750|Links / Rechts: categorieën   Omhoog / Omlaag: items
 751|De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu.
+752|Waarschuwing
+753|Het gebruik van cheats kan onvoorspelbare gevolgen hebben voor games, zoals vastlopers, grafische fouten en beschadigde opgeslagen gegevens.
+754|OK

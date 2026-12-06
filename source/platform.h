@@ -131,6 +131,7 @@ typedef struct {
 	char games_dir_usb2[256];/* and on a second USB drive ("usb2:") */
 	int usb2_use;         /* the second drive's folder is chosen (0 = skipped: only the first drive is used) */
 	int games_src;        /* where the games are: 0 SD, 1 USB, 2 both */
+	int cheat_warned;     /* 1 once the first-time cheats warning was accepted */
 	int games_chosen;     /* 1 once the user chose the games folder (until then the home screen asks) */
 	/* development build only (make DEV=1): the Dev section of Settings. Kept LAST, so the fields above sit at
 	 * the same place in both kinds of build. */

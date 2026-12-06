@@ -5225,8 +5225,35 @@ static void ra_progress_screen(void)
 	free(ic); free(ord); free(tried);
 }
 
+/* the first time the Cheats section is opened: a warning to accept */
+static void cheats_warning(void)
+{
+	poll_buttons();
+	T.down = T.tapped = 0;
+	transition();
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		draw_background();
+		draw_header(NULL, 0);
+		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
+		SDL_Rect ok = { 640 - 130, 430, 260, 70 };
+		rrect(140, 200, 1000, 330, 26, card, 240);
+		text(fontTitle, 640, 260, "Warning", WHITE, 1);
+		text_wrap(fontItem, 640, 320, 880, "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", GREY);
+		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
+		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
+		present();
+		if (wiiu_quit) return;
+		if (tap_in(ok.x, ok.y, ok.w, ok.h) || (b & WIIU_BTN_A)) break;
+	}
+	cfg.cheat_warned = 1;
+	settings_save();
+}
+
 static void cheats_screen(void)
 {
+	if (!cfg.cheat_warned) cheats_warning();
 	const char **labels, **values;
 	emu_cheats_poll();
 	int n = emu_cheat_count();

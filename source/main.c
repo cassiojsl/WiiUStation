@@ -118,6 +118,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "show_fps",   &cfg.show_fps,   0, 2 },
 	{ "games_src",  &cfg.games_src,  0, 2 },
 	{ "games_chosen", &cfg.games_chosen, 0, 1 },
+	{ "cheat_warned", &cfg.cheat_warned, 0, 1 },
 	{ "usb2_use",   &cfg.usb2_use,   0, 1 },
 	{ "aspect",     &cfg.aspect,     0, 3 },
 	{ "filter",     &cfg.filter,     0, 2 },
@@ -345,7 +346,7 @@ const char *emu_autofix_name(void)
 /* keys that only make sense globally (never in a per-game file) */
 static int global_only(const char *k)
 {
-	return !strcmp(k, "view") || !strcmp(k, "cover3d") || !strcmp(k, "menusfx") || !strcmp(k, "theme") || !strcmp(k, "autostart") || !strcmp(k, "autofix") || !strcmp(k, "sort") || !strcmp(k, "regionf") || !strcmp(k, "lang") || !strncmp(k, "hk", 2) || !strcmp(k, "games_dir") || !strcmp(k, "games_dir_usb") || !strcmp(k, "games_dir_usb2") || !strcmp(k, "usb2_use") || !strcmp(k, "games_src") || !strcmp(k, "games_chosen") || !strcmp(k, "gpu_thread") ||
+	return !strcmp(k, "view") || !strcmp(k, "cover3d") || !strcmp(k, "menusfx") || !strcmp(k, "theme") || !strcmp(k, "autostart") || !strcmp(k, "autofix") || !strcmp(k, "sort") || !strcmp(k, "regionf") || !strcmp(k, "lang") || !strncmp(k, "hk", 2) || !strcmp(k, "games_dir") || !strcmp(k, "games_dir_usb") || !strcmp(k, "games_dir_usb2") || !strcmp(k, "usb2_use") || !strcmp(k, "games_src") || !strcmp(k, "games_chosen") || !strcmp(k, "cheat_warned") || !strcmp(k, "gpu_thread") ||
 	       !strcmp(k, "spu_thread") || !strcmp(k, "resume") || !strcmp(k, "ffwd") || !strcmp(k, "pointer") || !strcmp(k, "tex565") || !strcmp(k, "menumusic") || !strncmp(k, "dev_", 4);
 }
 
@@ -561,6 +562,7 @@ void settings_reset_all(void)
 	cfg.usb2_use = keep.usb2_use;
 	cfg.games_src = keep.games_src;
 	cfg.games_chosen = keep.games_chosen;
+	cfg.cheat_warned = keep.cheat_warned;
 	if (!jit_available()) cfg.dynarec = 0;
 	DIR *d = opendir(GAMECFG_DIR);
 	if (d) {
