@@ -738,3 +738,19 @@
 755|Aceptar
 756|Haz una copia de tus partidas guardadas antes. Si un juego falla, desactiva los trucos.
 757|Algunos códigos pueden no funcionar como se espera según la versión del juego.
+758|Apagado automático de mandos
+759|Nunca
+760|5 minutos
+761|10 minutos
+762|15 minutos
+763|30 minutos
+764|1 hora
+765|Cuánto tiempo permanece encendido un Wii Remote o Pro Controller sin pulsar ningún botón.
+766|Carpeta de juegos en USB 1
+767|Carpeta de juegos en USB 2
+768|La carpeta con tus juegos en la segunda unidad USB. Izquierda: dejar de usarla. A: elegir la carpeta.
+769|Se encontró una segunda unidad USB.
+770|Sus juegos pueden mostrarse junto con los demás.
+771|Elegir la carpeta
+772|Omitir: usar una unidad USB
+773|No se usa

@@ -738,3 +738,19 @@
 755|OK
 756|Sauvegardez d'abord vos sauvegardes. Si un jeu se comporte mal, désactivez les cheats.
 757|Certains codes peuvent ne pas fonctionner comme prévu selon la version du jeu.
+758|Extinction auto des manettes
+759|Jamais
+760|5 minutes
+761|10 minutes
+762|15 minutes
+763|30 minutes
+764|1 heure
+765|Durée pendant laquelle une Wii Remote ou une Pro Controller reste allumée sans appui sur un bouton.
+766|Dossier des jeux sur USB 1
+767|Dossier des jeux sur USB 2
+768|Le dossier de vos jeux sur le deuxième lecteur USB. Gauche : ne plus l'utiliser. A : choisir le dossier.
+769|Un deuxième lecteur USB a été trouvé.
+770|Ses jeux peuvent être affichés avec les autres.
+771|Choisir le dossier
+772|Passer : utiliser un seul lecteur USB
+773|Non utilisé

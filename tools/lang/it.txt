@@ -738,3 +738,19 @@
 755|OK
 756|Fai prima una copia dei tuoi salvataggi. Se un gioco dà problemi, disattiva i trucchi.
 757|Alcuni codici potrebbero non funzionare come previsto a seconda della versione del gioco.
+758|Spegnimento automatico controller
+759|Mai
+760|5 minuti
+761|10 minuti
+762|15 minuti
+763|30 minuti
+764|1 ora
+765|Per quanto tempo un Wii Remote o Pro Controller resta acceso senza premere alcun tasto.
+766|Cartella dei giochi su USB 1
+767|Cartella dei giochi su USB 2
+768|La cartella con i tuoi giochi sulla seconda unità USB. Sinistra: smetti di usarla. A: scegli la cartella.
+769|È stata trovata una seconda unità USB.
+770|I suoi giochi possono essere mostrati insieme agli altri.
+771|Scegli la cartella
+772|Salta: usa una sola unità USB
+773|Non usata

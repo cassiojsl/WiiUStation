@@ -100,11 +100,22 @@ static float clampf(float v)
 	return v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
 }
 
+/* The system turns a Wii Remote / Pro Controller off after 5 minutes without input (cutscenes,
+ * long waits) and a Classic Controller cannot wake its Wii Remote again. 0 = no timeout.
+ * The system default comes back at shutdown. */
+void wiiu_input_autosleep(int setting)
+{
+	static const uint8_t minutes[] = { 0, 5, 10, 15, 30, 60 };
+	if (setting < 0 || setting > 5) setting = 0;
+	WPADSetAutoSleepTime(minutes[setting]);
+}
+
 void wiiu_input_init(void)
 {
 	KPADInit();
 	WPADEnableURCC(1);       /* Pro Controller */
 	WPADEnableWiiRemote(1);  /* Wii Remote + Classic Controller */
+	wiiu_input_autosleep(cfg.padsleep);
 	memset(pads, 0, sizeof(pads));
 }
 
@@ -151,6 +162,7 @@ void wiiu_input_shutdown(void)
 {
 	wiiu_input_sensor_bar(0);
 	for (int i = 0; i < WIIU_MAX_PADS; i++) wiiu_input_rumble(i, 0);
+	WPADSetAutoSleepTime(5);   /* the system default again */
 	KPADShutdown();
 }
 

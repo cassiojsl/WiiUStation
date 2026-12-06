@@ -151,6 +151,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 #endif
 	{ "p1first",    &cfg.p1first,    0, 1 },
 	{ "pointer",    &cfg.pointer,    0, 2 },
+	{ "padsleep",   &cfg.padsleep,   0, 5 },
 	{ "region",     &cfg.region,     0, 2 },
 	{ "resume",     &cfg.resume,     0, 1 },
 	{ "ffwd",       &cfg.ffwd,       0, 3 },
@@ -348,7 +349,7 @@ const char *emu_autofix_name(void)
 static int global_only(const char *k)
 {
 	return !strcmp(k, "view") || !strcmp(k, "cover3d") || !strcmp(k, "menusfx") || !strcmp(k, "theme") || !strcmp(k, "autostart") || !strcmp(k, "autofix") || !strcmp(k, "sort") || !strcmp(k, "regionf") || !strcmp(k, "lang") || !strncmp(k, "hk", 2) || !strcmp(k, "games_dir") || !strcmp(k, "games_dir_usb") || !strcmp(k, "games_dir_usb2") || !strcmp(k, "usb2_use") || !strcmp(k, "games_src") || !strcmp(k, "games_chosen") || !strcmp(k, "cheat_warned") || !strcmp(k, "gpu_thread") ||
-	       !strcmp(k, "spu_thread") || !strcmp(k, "resume") || !strcmp(k, "ffwd") || !strcmp(k, "pointer") || !strcmp(k, "tex565") || !strcmp(k, "menumusic") || !strncmp(k, "dev_", 4);
+	       !strcmp(k, "spu_thread") || !strcmp(k, "resume") || !strcmp(k, "ffwd") || !strcmp(k, "pointer") || !strcmp(k, "padsleep") || !strcmp(k, "tex565") || !strcmp(k, "menumusic") || !strncmp(k, "dev_", 4);
 }
 
 #define GAMECFG_DIR WIIU_APP_DIR "/gamesettings"
@@ -374,6 +375,7 @@ static void settings_defaults(void)
 	cfg.analog2 = PAD_AUTO;
 	cfg.deadzone = 1;     /* 5% */
 	cfg.multitap = 0;
+	cfg.padsleep = 0;     /* controllers never turn off by themselves */
 	cfg.pointer = 1;      /* Wii Remote pointer: automatic */
 	cfg.hires_fast = 2;   /* 640x480: half the lines, always (fast) */
 	cfg.tex565 = 1;       /* the 16-bit picture goes to the screen as it is (60 fps in heavy menus) */
@@ -565,6 +567,7 @@ void settings_reset_all(void)
 	cfg.games_chosen = keep.games_chosen;
 	cfg.cheat_warned = keep.cheat_warned;
 	if (!jit_available()) cfg.dynarec = 0;
+	wiiu_input_autosleep(cfg.padsleep);
 	DIR *d = opendir(GAMECFG_DIR);
 	if (d) {
 		struct dirent *e;
@@ -2774,6 +2777,7 @@ int main(int argc, char **argv)
 	jit_available();          /* probe codegen on the main core */
 	settings_load();
 	video_set_tex565(cfg.tex565);        /* experimental 16-bit picture upload */
+	wiiu_input_autosleep(cfg.padsleep);    /* the saved controller timeout */
 	wlog("start: jit %s, dynarec %s, gpu thread %s, vsync %s, aspect %d, filter %d, region %d",
 	     jit_available() ? "available" : "unavailable", cfg.dynarec ? "on" : "off", cfg.gpu_thread ? "on" : "off",
 	     cfg.vsync == 2 ? "always" : cfg.vsync ? "auto" : "off", cfg.aspect, cfg.filter, cfg.region);

@@ -756,3 +756,19 @@ Using cheats can have unpredictable effects on games, causing freezes, graphical
 OK
 Back up your saves first. If a game misbehaves, turn the cheats off.
 Some codes may not work as expected depending on the game version.
+Controller auto-off
+Never
+5 minutes
+10 minutes
+15 minutes
+30 minutes
+1 hour
+How long a Wii Remote or Pro Controller stays on without any button pressed.
+USB 1 games folder
+USB 2 games folder
+The folder with your games on the second USB drive. Left: stop using it. A: choose the folder.
+A second USB drive was found.
+Its games can be listed together with the others.
+Choose the folder
+Skip: use one USB drive
+Not used

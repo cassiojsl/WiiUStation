@@ -738,3 +738,19 @@
 755|OK
 756|Sichere zuerst deine Spielstände. Wenn ein Spiel Probleme macht, schalte die Cheats aus.
 757|Manche Codes funktionieren je nach Spielversion möglicherweise nicht wie erwartet.
+758|Controller-Autoabschaltung
+759|Nie
+760|5 Minuten
+761|10 Minuten
+762|15 Minuten
+763|30 Minuten
+764|1 Stunde
+765|Wie lange ein Wii Remote oder Pro Controller ohne Tastendruck eingeschaltet bleibt.
+766|Spieleordner auf USB 1
+767|Spieleordner auf USB 2
+768|Der Ordner mit deinen Spielen auf dem zweiten USB-Laufwerk. Links: nicht mehr verwenden. A: Ordner wählen.
+769|Ein zweites USB-Laufwerk wurde gefunden.
+770|Seine Spiele können zusammen mit den anderen angezeigt werden.
+771|Ordner wählen
+772|Überspringen: ein USB-Laufwerk verwenden
+773|Nicht verwendet
