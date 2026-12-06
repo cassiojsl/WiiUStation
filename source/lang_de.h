@@ -310,7 +310,7 @@
 { "%d of 15 blocks free", "%d von 15 Blöcken frei" },
 { "This memory card is empty.", "Diese Memory Card ist leer." },
 { "This card belongs to the game that is running: close the game to change it", "Diese Karte gehört zum laufenden Spiel: schließe es, um sie zu ändern" },
-{ "Y: delete   X: copy to another card", "Y: löschen   X: auf andere Karte kopieren" },
+{ "Y: Delete   X: Copy to another card", "Y: löschen   X: auf andere Karte kopieren" },
 { "Save deleted.", "Spielstand gelöscht." },
 { "Could not write the memory card.", "Memory Card konnte nicht geschrieben werden." },
 { "Press Y again to delete this save.", "Drücke Y erneut, um diesen Spielstand zu löschen." },

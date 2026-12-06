@@ -4459,7 +4459,7 @@ static void card_view(const char *file)
 			}
 		}
 		draw_footer(locked ? "This card belongs to the game that is running: close the game to change it" :
-		            n ? "Y: delete   X: copy to another card" : NULL);
+		            n ? "Y: Delete   X: Copy to another card" : NULL);
 		present();
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) break;
 		int sel = cell >= 0 ? owner[cell] : -1;

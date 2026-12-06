@@ -320,7 +320,7 @@
 { "%d of 15 blocks free", "%d blocs libres sur 15" },
 { "This memory card is empty.", "Cette carte mémoire est vide." },
 { "This card belongs to the game that is running: close the game to change it", "Cette carte appartient au jeu en cours : fermez le jeu pour la modifier" },
-{ "Y: delete   X: copy to another card", "Y : supprimer   X : copier sur une autre carte" },
+{ "Y: Delete   X: Copy to another card", "Y : supprimer   X : copier sur une autre carte" },
 { "Save deleted.", "Sauvegarde supprimée." },
 { "Could not write the memory card.", "Impossible d'écrire la carte mémoire." },
 { "Press Y again to delete this save.", "Appuyez à nouveau sur Y pour supprimer cette sauvegarde." },

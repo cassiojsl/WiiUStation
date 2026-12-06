@@ -331,7 +331,7 @@
 { "%d of 15 blocks free", "空き %d / 15ブロック" },
 { "This memory card is empty.", "このメモリーカードは空です。" },
 { "This card belongs to the game that is running: close the game to change it", "このカードは起動中のゲームのものです。変更するにはゲームを終了してください" },
-{ "Y: delete   X: copy to another card", "Y: 削除   X: ほかのカードにコピー" },
+{ "Y: Delete   X: Copy to another card", "Y: 削除   X: ほかのカードにコピー" },
 { "Save deleted.", "セーブデータを削除しました。" },
 { "Could not write the memory card.", "メモリーカードに書き込めません。" },
 { "Press Y again to delete this save.", "もう一度Yを押すとこのセーブデータを削除します。" },

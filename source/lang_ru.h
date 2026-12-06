@@ -331,7 +331,7 @@
 { "%d of 15 blocks free", "Свободно %d из 15 блоков" },
 { "This memory card is empty.", "Эта карта памяти пуста." },
 { "This card belongs to the game that is running: close the game to change it", "Эта карта принадлежит запущенной игре: закройте игру, чтобы её изменить" },
-{ "Y: delete   X: copy to another card", "Y: удалить   X: копировать на другую карту" },
+{ "Y: Delete   X: Copy to another card", "Y: удалить   X: копировать на другую карту" },
 { "Save deleted.", "Сохранение удалено." },
 { "Could not write the memory card.", "Не удалось записать карту памяти." },
 { "Press Y again to delete this save.", "Нажмите Y ещё раз, чтобы удалить это сохранение." },

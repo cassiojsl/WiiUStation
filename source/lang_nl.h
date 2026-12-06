@@ -315,7 +315,7 @@
 { "%d of 15 blocks free", "%d van 15 blokken vrij" },
 { "This memory card is empty.", "Deze geheugenkaart is leeg." },
 { "This card belongs to the game that is running: close the game to change it", "Deze kaart hoort bij de game die draait: sluit de game om hem te wijzigen" },
-{ "Y: delete   X: copy to another card", "Y: verwijderen   X: naar andere kaart kopiëren" },
+{ "Y: Delete   X: Copy to another card", "Y: verwijderen   X: naar andere kaart kopiëren" },
 { "Save deleted.", "Opslagbestand verwijderd." },
 { "Could not write the memory card.", "Kan de geheugenkaart niet schrijven." },
 { "Press Y again to delete this save.", "Druk nog eens op Y om dit opslagbestand te verwijderen." },
