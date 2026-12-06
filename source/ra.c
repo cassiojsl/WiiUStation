@@ -19,6 +19,9 @@
 #include <strings.h>
 #include <time.h>
 #include <sys/stat.h>
+#include <dirent.h>
+#include <unistd.h>
+#include <utime.h>
 
 #include "platform.h"
 #include "rc_client.h"
@@ -42,6 +45,7 @@ extern int wiiustation_cd_read_raw(int lba, unsigned char *buf);     /* patches/
 static rc_client_t *client;
 static char raToken[160], raName[80];
 static char raStatus[200] = "";
+static unsigned curGameId, gachGameId;      /* the loaded game / the game whose list is open: its icons go in its own folder */
 static int raGameState;                      /* 0 none, 1 loading, 2 loaded, -1 failed or unknown game */
 static int raTokenTried;
 static char gameTitle[128];
@@ -118,10 +122,114 @@ static SDL_Thread *bworker;
 #define MEMICONS 16
 static struct { char path[192]; unsigned char *data; size_t len; } memIcon[MEMICONS];
 
-static void badge_path(const char *url, char *path, size_t n)
+/* the icons live in one folder per game, so the card stays tidy and a game's icons can go together */
+static void badge_path(unsigned gid, const char *url, char *path, size_t n)
 {
 	const char *b = strrchr(url, '/');
-	snprintf(path, n, "%s/%s", RA_BADGE_DIR, b ? b + 1 : url);
+	snprintf(path, n, "%s/%u/%s", RA_BADGE_DIR, gid, b ? b + 1 : url);
+}
+
+static void game_icon_path(unsigned gid, const char *url, char *path, size_t n)
+{
+	const char *b = strrchr(url, '/');
+	snprintf(path, n, "%s/%u/game_%s", RA_BADGE_DIR, gid, b ? b + 1 : "icon.png");
+}
+
+/* the folder of an icon exists (called by the icon worker, never by the screen's thread) */
+static void ensure_dir_of(const char *path)
+{
+	char d[192];
+	snprintf(d, sizeof(d), "%s", path);
+	char *sl = strrchr(d, '/');
+	if (!sl) return;
+	*sl = 0;
+	wiiu_mkdirs(d);
+}
+
+/* ---- keeping the icon cache small ---- */
+#define RA_BADGE_MAX (20u * 1024 * 1024)       /* the oldest games' icons go when the cache is over this */
+
+static unsigned long dir_bytes(const char *dir, int remove_files)
+{
+	unsigned long tot = 0;
+	DIR *d = opendir(dir);
+	if (!d) return 0;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		if (e->d_name[0] == '.') continue;
+		char p[256];
+		snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+		struct stat st;
+		if (stat(p, &st) != 0) continue;
+		if (S_ISDIR(st.st_mode)) { tot += dir_bytes(p, remove_files); if (remove_files) rmdir(p); }
+		else { tot += (unsigned long)st.st_size; if (remove_files) remove(p); }
+	}
+	closedir(d);
+	return tot;
+}
+
+/* what the icon cache takes on the card */
+unsigned long ra_badges_size(void) { return dir_bytes(RA_BADGE_DIR, 0); }
+
+/* empties the cache: icons are downloaded again when a screen needs them */
+void ra_badges_clear(void)
+{
+	dir_bytes(RA_BADGE_DIR, 1);
+	wiiu_mkdirs(RA_BADGE_DIR);
+}
+
+/* old versions kept every icon loose in the folder: those go; then, over the limit, the games not used for the longest */
+static void badges_prune(void)
+{
+	enum { MAXG = 512 };
+	static struct { char name[24]; time_t when; unsigned long bytes; } g[MAXG];
+	int n = 0;
+	unsigned long total = 0;
+	DIR *d = opendir(RA_BADGE_DIR);
+	if (!d) return;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		if (e->d_name[0] == '.') continue;
+		char p[256];
+		snprintf(p, sizeof(p), "%s/%s", RA_BADGE_DIR, e->d_name);
+		struct stat st;
+		if (stat(p, &st) != 0) continue;
+		if (!S_ISDIR(st.st_mode)) { remove(p); continue; }       /* the old layout */
+		if (n < MAXG) {
+			snprintf(g[n].name, sizeof(g[n].name), "%s", e->d_name);
+			g[n].when = st.st_mtime;
+			g[n].bytes = dir_bytes(p, 0);
+			total += g[n].bytes;
+			n++;
+		}
+	}
+	closedir(d);
+	while (total > RA_BADGE_MAX) {
+		int old = -1;
+		for (int i = 0; i < n; i++)
+			if (g[i].name[0] && (old < 0 || g[i].when < g[old].when)) old = i;
+		if (old < 0) break;
+		char p[256];
+		snprintf(p, sizeof(p), "%s/%s", RA_BADGE_DIR, g[old].name);
+		dir_bytes(p, 1);
+		rmdir(p);
+		total -= g[old].bytes;
+		g[old].name[0] = 0;
+	}
+}
+
+/* a game's folder is used now: its date moves up, so it is the last to go */
+static void touch_game_dir(const char *path)
+{
+	static char last[192];
+	char d[192];
+	snprintf(d, sizeof(d), "%s", path);
+	char *sl = strrchr(d, '/');
+	if (!sl) return;
+	*sl = 0;
+	if (!strcmp(d, last)) return;
+	snprintf(last, sizeof(last), "%s", d);
+	utime(d, NULL);
 }
 
 static int file_ready(const char *p)
@@ -172,11 +280,11 @@ void ra_icon_needed(const char *path)
 	SDL_UnlockMutex(bmtx);
 }
 
-static void badge_enqueue(const char *url, int kind)
+static void badge_enqueue(unsigned gid, const char *url, int kind)
 {
 	char path[192];
 	if (!url || !url[0]) return;
-	badge_path(url, path, sizeof(path));
+	badge_path(gid, url, path, sizeof(path));
 	icon_enqueue(url, path, kind);
 }
 
@@ -227,6 +335,7 @@ static void write_mem_icons(void)
 		SDL_UnlockMutex(bmtx);
 		if (!d || emu_running_now()) continue;
 		char tmp[200];
+		ensure_dir_of(path);
 		snprintf(tmp, sizeof(tmp), "%s.part", path);
 		FILE *f = fopen(tmp, "wb");
 		int ok = f && fwrite(d, 1, n, f) == n;
@@ -245,6 +354,7 @@ static int badge_worker(void *ud)
 	OSSetThreadAffinity(OSGetCurrentThread(), OS_THREAD_ATTRIB_AFFINITY_CPU0);
 	OSSetThreadPriority(OSGetCurrentThread(), 26);
 	CURL *c = NULL;                                   /* one connection for all the icons */
+	badges_prune();
 	for (;;) {
 		bq_t q;
 		int running = 1, got = 0;
@@ -263,7 +373,7 @@ static int badge_worker(void *ud)
 		if (quitWorker) break;
 		if (!running) write_mem_icons();
 		if (!got) continue;
-		if (file_ready(q.path)) continue;
+		if (file_ready(q.path)) { touch_game_dir(q.path); continue; }
 		int inMem = 0;
 		SDL_LockMutex(bmtx);
 		for (int i = 0; i < MEMICONS; i++) inMem |= memIcon[i].data && !strcmp(memIcon[i].path, q.path);
@@ -302,6 +412,8 @@ static int badge_worker(void *ud)
 			continue;
 		}
 		char tmp[200];
+		ensure_dir_of(q.path);
+		touch_game_dir(q.path);
 		snprintf(tmp, sizeof(tmp), "%s.part", q.path);
 		FILE *f = fopen(tmp, "wb");
 		if (!f) continue;
@@ -334,7 +446,7 @@ static void badges_prefetch(void)
 				if (a->id >= RA_WARNING_ID) continue;
 				int want = pass == 0 ? (a->unlocked ? RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED : RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE)
 				                     : (a->unlocked ? RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE : RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED);
-				if (rc_client_achievement_get_image_url(a, want, url, sizeof(url)) == RC_OK) badge_enqueue(url, IC_GAME);
+				if (rc_client_achievement_get_image_url(a, want, url, sizeof(url)) == RC_OK) badge_enqueue(curGameId, url, IC_GAME);
 			}
 	rc_client_destroy_achievement_list(l);
 }
@@ -496,8 +608,8 @@ static void event_handler(const rc_client_event_t *ev, rc_client_t *cl)
 			snprintf(m, sizeof(m), "%s %s (%u)", tr("Achievement unlocked:"), ev->achievement->title, ev->achievement->points);
 			char url[128], icon[192] = "", line[160];
 			if (rc_client_achievement_get_image_url(ev->achievement, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED, url, sizeof(url)) == RC_OK) {
-				badge_enqueue(url, IC_NOW);               /* shown now: fetched even while the game runs */
-				badge_path(url, icon, sizeof(icon));
+				badge_enqueue(curGameId, url, IC_NOW);    /* shown now: fetched even while the game runs */
+				badge_path(curGameId, url, icon, sizeof(icon));
 			}
 			snprintf(line, sizeof(line), "%s  -  %u %s", tr("Achievement unlocked"), ev->achievement->points, tr("points"));
 			if (sessUnlockedN < 256) sessUnlocked[sessUnlockedN++] = ev->achievement->id;
@@ -680,6 +792,7 @@ static void game_loaded(int result, const char *error, rc_client_t *cl, void *ud
 	(void)ud;
 	if (result == RC_OK) {
 		const rc_client_game_t *g = rc_client_get_game_info(cl);
+		curGameId = g ? (unsigned)g->id : 0;
 		snprintf(gameTitle, sizeof(gameTitle), "%s", g && g->title ? g->title : "");
 		raGameState = 2;
 		wlog("ra: game identified: %s", gameTitle);
@@ -691,8 +804,7 @@ static void game_loaded(int result, const char *error, rc_client_t *cl, void *ud
 			rc_client_get_user_game_summary(cl, &sm);
 			int show = ra_logged_in();            /* only with an account in use: never a RetroAchievements card otherwise */
 			if (show && g && rc_client_game_get_image_url(g, url, sizeof(url)) == RC_OK) {
-				const char *b = strrchr(url, '/');
-				snprintf(icon, sizeof(icon), "%s/game_%s", RA_BADGE_DIR, b ? b + 1 : "icon.png");
+				game_icon_path(g->id, url, icon, sizeof(icon));
 				icon_enqueue(url, icon, IC_NOW);  /* shown now: fetched even while the game runs */
 			}
 			if (!show) {
@@ -774,7 +886,7 @@ int ra_achievements(ra_ach_t **out)
 					char url[128];
 					a[k].icon[0] = 0;
 					if (rc_client_achievement_get_image_url(c, c->unlocked ? RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED : RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE, url, sizeof(url)) == RC_OK)
-						badge_path(url, a[k].icon, sizeof(a[k].icon));
+						badge_path(curGameId, url, a[k].icon, sizeof(a[k].icon));
 				}
 				k++;
 			}
@@ -833,8 +945,7 @@ static void prog_titles_done(const rc_api_server_response_t *resp, void *ud)
 			if (prog[k].id != e->id) continue;
 			snprintf(prog[k].title, sizeof(prog[k].title), "%s", e->title ? e->title : "");
 			if (e->image_url && e->image_url[0]) {
-				const char *b = strrchr(e->image_url, '/');
-				snprintf(prog[k].icon, sizeof(prog[k].icon), "%s/game_%s", RA_BADGE_DIR, b ? b + 1 : "icon.png");
+				game_icon_path(e->id, e->image_url, prog[k].icon, sizeof(prog[k].icon));
 				icon_enqueue(e->image_url, prog[k].icon, IC_OTHER);
 			}
 		}
@@ -945,8 +1056,8 @@ static void gach_unlocks_done(const rc_api_server_response_t *resp, void *ud)
 	for (int k = 0; k < gachN; k++) {
 		const char *u = gachUrl[k][gach[k].unlocked ? 0 : 1];
 		if (!u[0]) continue;
-		badge_path(u, gach[k].icon, sizeof(gach[k].icon));
-		badge_enqueue(u, IC_OTHER);
+		badge_path(gachGameId, u, gach[k].icon, sizeof(gach[k].icon));
+		badge_enqueue(gachGameId, u, IC_OTHER);
 	}
 	gachState = 2;
 }
@@ -1011,6 +1122,7 @@ void ra_game_ach_fetch(unsigned gameId)
 	p.username = u->username;
 	p.api_token = u->token;
 	p.game_id = gameId;
+	gachGameId = gameId;
 	if (rc_api_init_fetch_game_data_request(&req, &p) != RC_OK) { gachState = -1; return; }
 	gachState = 1;
 	server_call(&req, gach_data_done, NULL, client);

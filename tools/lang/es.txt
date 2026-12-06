@@ -732,19 +732,25 @@
 749|Cierra WiiUStation y vuelve al menú de Wii U.
 750|Izquierda / Derecha: categorías   Arriba / Abajo: elementos
 751|El fondo animado del menú: figuras, ondas, nieve o apagado. Solo en el menú.
-752|Apagado automático de mandos
-753|Nunca
-754|5 minutos
-755|10 minutos
-756|15 minutos
-757|30 minutos
-758|1 hora
-759|Cuánto tiempo permanece encendido un Wii Remote o Pro Controller sin pulsar ningún botón.
-760|Carpeta de juegos en USB 1
-761|Carpeta de juegos en USB 2
-762|La carpeta con tus juegos en la segunda unidad USB. Izquierda: dejar de usarla. A: elegir la carpeta.
-763|Se encontró una segunda unidad USB.
-764|Sus juegos pueden mostrarse junto con los demás.
-765|Elegir la carpeta
-766|Omitir: usar una unidad USB
-767|No se usa
+752|Borrar caché de iconos
+753|Aviso
+754|El uso de trucos puede tener efectos impredecibles en los juegos, causando bloqueos, fallos gráficos y corrupción de partidas guardadas.
+755|Aceptar
+756|Haz una copia de tus partidas guardadas antes. Si un juego falla, desactiva los trucos.
+757|Algunos códigos pueden no funcionar como se espera según la versión del juego.
+758|Apagado automático de mandos
+759|Nunca
+760|5 minutos
+761|10 minutos
+762|15 minutos
+763|30 minutos
+764|1 hora
+765|Cuánto tiempo permanece encendido un Wii Remote o Pro Controller sin pulsar ningún botón.
+766|Carpeta de juegos en USB 1
+767|Carpeta de juegos en USB 2
+768|La carpeta con tus juegos en la segunda unidad USB. Izquierda: dejar de usarla. A: elegir la carpeta.
+769|Se encontró una segunda unidad USB.
+770|Sus juegos pueden mostrarse junto con los demás.
+771|Elegir la carpeta
+772|Omitir: usar una unidad USB
+773|No se usa

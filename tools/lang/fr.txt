@@ -732,19 +732,25 @@
 749|Ferme WiiUStation et revient au menu Wii U.
 750|Gauche / Droite : catégories   Haut / Bas : éléments
 751|Le fond animé du menu : formes, vagues, neige ou désactivé. Menu seulement.
-752|Extinction auto des manettes
-753|Jamais
-754|5 minutes
-755|10 minutes
-756|15 minutes
-757|30 minutes
-758|1 heure
-759|Durée pendant laquelle une Wii Remote ou une Pro Controller reste allumée sans appui sur un bouton.
-760|Dossier des jeux sur USB 1
-761|Dossier des jeux sur USB 2
-762|Le dossier de vos jeux sur le deuxième lecteur USB. Gauche : ne plus l'utiliser. A : choisir le dossier.
-763|Un deuxième lecteur USB a été trouvé.
-764|Ses jeux peuvent être affichés avec les autres.
-765|Choisir le dossier
-766|Passer : utiliser un seul lecteur USB
-767|Non utilisé
+752|Vider le cache des icônes
+753|Avertissement
+754|L'utilisation de cheats peut avoir des effets imprévisibles sur les jeux : plantages, défauts graphiques et corruption des sauvegardes.
+755|OK
+756|Sauvegardez d'abord vos sauvegardes. Si un jeu se comporte mal, désactivez les cheats.
+757|Certains codes peuvent ne pas fonctionner comme prévu selon la version du jeu.
+758|Extinction auto des manettes
+759|Jamais
+760|5 minutes
+761|10 minutes
+762|15 minutes
+763|30 minutes
+764|1 heure
+765|Durée pendant laquelle une Wii Remote ou une Pro Controller reste allumée sans appui sur un bouton.
+766|Dossier des jeux sur USB 1
+767|Dossier des jeux sur USB 2
+768|Le dossier de vos jeux sur le deuxième lecteur USB. Gauche : ne plus l'utiliser. A : choisir le dossier.
+769|Un deuxième lecteur USB a été trouvé.
+770|Ses jeux peuvent être affichés avec les autres.
+771|Choisir le dossier
+772|Passer : utiliser un seul lecteur USB
+773|Non utilisé

@@ -132,6 +132,7 @@ typedef struct {
 	char games_dir_usb2[256];/* and on a second USB drive ("usb2:") */
 	int usb2_use;         /* the second drive's folder is chosen (0 = skipped: only the first drive is used) */
 	int games_src;        /* where the games are: 0 SD, 1 USB, 2 both */
+	int cheat_warned;     /* 1 once the first-time cheats warning was accepted */
 	int games_chosen;     /* 1 once the user chose the games folder (until then the home screen asks) */
 	/* development build only (make DEV=1): the Dev section of Settings. Kept LAST, so the fields above sit at
 	 * the same place in both kinds of build. */
@@ -370,6 +371,8 @@ typedef struct { unsigned id, total, unlocked; char title[96]; char icon[192]; }
 void ra_progress_fetch(void);
 void ra_icon_needed(const char *path);   /* shown now but not on the card: downloaded next */
 void *ra_icon_from_memory(const char *path);   /* an icon fetched while the game ran (SDL_Surface *), or NULL */
+unsigned long ra_badges_size(void);  /* bytes the icon cache takes on the card */
+void ra_badges_clear(void);          /* empties the icon cache (they are downloaded again when needed) */
 void ra_icons_shown(void);          /* an achievements screen shows icons now: they are downloaded only then */
 int  ra_progress_state(void);         /* 0 nothing asked, 1 loading, 2 ready, -1 failed */
 const char *ra_progress_error(void);

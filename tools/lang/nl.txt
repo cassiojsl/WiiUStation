@@ -732,19 +732,25 @@
 749|Sluit WiiUStation en gaat terug naar het Wii U-menu.
 750|Links / Rechts: categorieën   Omhoog / Omlaag: items
 751|De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu.
-752|Controller automatisch uit
-753|Nooit
-754|5 minuten
-755|10 minuten
-756|15 minuten
-757|30 minuten
-758|1 uur
-759|Hoe lang een Wii Remote of Pro Controller aan blijft zonder dat er een knop wordt ingedrukt.
-760|Spellenmap op USB 1
-761|Spellenmap op USB 2
-762|De map met je spellen op de tweede USB-schijf. Links: niet meer gebruiken. A: map kiezen.
-763|Er is een tweede USB-schijf gevonden.
-764|De spellen ervan kunnen samen met de andere worden getoond.
-765|Map kiezen
-766|Overslaan: één USB-schijf gebruiken
-767|Niet gebruikt
+752|Pictogramcache wissen
+753|Waarschuwing
+754|Het gebruik van cheats kan onvoorspelbare gevolgen hebben voor games, zoals vastlopers, grafische fouten en beschadigde opgeslagen gegevens.
+755|OK
+756|Maak eerst een back-up van je opgeslagen gegevens. Als een game problemen geeft, zet de cheats dan uit.
+757|Sommige codes werken mogelijk niet zoals verwacht, afhankelijk van de versie van de game.
+758|Controller automatisch uit
+759|Nooit
+760|5 minuten
+761|10 minuten
+762|15 minuten
+763|30 minuten
+764|1 uur
+765|Hoe lang een Wii Remote of Pro Controller aan blijft zonder dat er een knop wordt ingedrukt.
+766|Spellenmap op USB 1
+767|Spellenmap op USB 2
+768|De map met je spellen op de tweede USB-schijf. Links: niet meer gebruiken. A: map kiezen.
+769|Er is een tweede USB-schijf gevonden.
+770|De spellen ervan kunnen samen met de andere worden getoond.
+771|Map kiezen
+772|Overslaan: één USB-schijf gebruiken
+773|Niet gebruikt
