@@ -8,7 +8,7 @@
   disconnect after the system's own 5 minutes.
 - A warning the first time the Cheats section is opened: cheats can have unpredictable effects
   (freezes, graphical glitches, corrupted saves), so back up your saves first, and some codes may not
-  work depending on the game version. Translated into every language.
+  work depending on the game version.
 - RetroAchievements > **Clear icon cache**, which also shows how much space the icons take.
 
 ### Changed
