@@ -210,7 +210,7 @@
 { "Screen", "Scherm" },
 { "Screen centering", "Scherm centreren" },
 { "Screen effect", "Schermeffect" },
-{ "Screenshot", "Schermafbeelding" },
+{ "Take screenshot", "Schermafbeelding maken" },
 { "Screenshot saved to WiiUStation/screenshots.", "Schermafbeelding opgeslagen in WiiUStation/screenshots." },
 { "Search games", "Games zoeken" },
 { "Settings", "Instellingen" },

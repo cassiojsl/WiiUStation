@@ -220,7 +220,7 @@
 { "Screen", "Écran" },
 { "Screen centering", "Centrage de l'écran" },
 { "Screen effect", "Effet d'écran" },
-{ "Screenshot", "Capture d'écran" },
+{ "Take screenshot", "Capturer l'écran" },
 { "Screenshot saved to WiiUStation/screenshots.", "Capture enregistrée dans WiiUStation/screenshots." },
 { "Search games", "Rechercher des jeux" },
 { "Settings", "Réglages" },

@@ -6054,7 +6054,7 @@ int menu_run(void)
 				break;
 			}
 			case H_SAVE: case H_LOAD: case H_CHEATS: case H_SHOT: case H_RESET: case H_DISC: case H_ACH: {
-				static const char *lab[] = { "", "Save state", "Load state", "Cheats", "Screenshot", "Reset", "" };
+				static const char *lab[] = { "", "Save state", "Load state", "Cheats", "Take screenshot", "Reset", "" };
 				const char *l = it[i].kind == H_ACH ? "Achievements" : lab[it[i].kind];
 				if (it[i].kind == H_DISC) {
 					if (emu_disk_count() > 1) snprintf(m, sizeof(m), tr("Disc %d of %d"), emu_disk_index() + 1, emu_disk_count());

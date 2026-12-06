@@ -535,7 +535,7 @@
 { "Screen", "Tela" },
 { "Screen centering", "Centralização da tela" },
 { "Screen effect", "Efeito de tela" },
-{ "Screenshot", "Captura de tela" },
+{ "Take screenshot", "Capturar tela" },
 { "Screenshot deleted.", "Captura apagada." },
 { "Screenshot saved to WiiUStation/screenshots.", "Captura salva em WiiUStation/screenshots." },
 { "Screenshots", "Capturas de tela" },

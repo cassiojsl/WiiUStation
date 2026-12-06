@@ -224,7 +224,7 @@
 { "Screen", "画面" },
 { "Screen centering", "画面の中央寄せ" },
 { "Screen effect", "画面効果" },
-{ "Screenshot", "スクリーンショット" },
+{ "Take screenshot", "スクリーンショットを撮る" },
 { "Screenshot saved to WiiUStation/screenshots.", "スクリーンショットをWiiUStation/screenshotsに保存しました。" },
 { "Search games", "ゲームを検索" },
 { "Settings", "設定" },
