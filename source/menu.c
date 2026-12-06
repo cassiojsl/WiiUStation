@@ -3599,7 +3599,7 @@ static void update_screen(void)
 			text(fontItem, 640, 480, "What's new", WHITE, 1);
 			notesTap = tap_in(500, 450, 280, 60);
 		}
-		draw_footer(state == 1 ? "A: download and install   X: what's new" : state == 5 ? "X: what's new" : state == 4 ? "B: cancel and go back" : NULL);
+		draw_footer(state == 1 ? "A: download and install   X: what's new" : state == 5 ? "X: what's new" : NULL);
 		present();
 		if (notesTap || ((state == 1 || state == 5) && (b & WIIU_BTN_X))) {
 			notes_screen();
@@ -4033,7 +4033,7 @@ static int gamedb_download_screen(const char *title)
 		rrect(500, 470, 280, 60, 30, th(26, 32, 60), 255);
 		outline(500, 470, 280, 60, th(0, 140, 220), 255, 2);
 		text(fontItem, 640, 500, cancelling ? "Cancelling..." : "Cancel", WHITE, 1);
-		draw_footer("B: cancel and go back");
+		draw_footer(NULL);
 		present();
 		if (tap_in(500, 470, 280, 60) || back || (b & WIIU_BTN_B) || wiiu_quit) { gamedb_cancel(); cancelling = 1; }
 	}
