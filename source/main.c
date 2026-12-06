@@ -382,7 +382,7 @@ static void settings_defaults(void)
 	cfg.rumble = 1;
 	cfg.audio = 1;
 	cfg.bezel = BEZEL_SHADOW;       /* Solid frame by default */
-	cfg.bezel_bg = 3;               /* Light grey */
+	cfg.bezel_bg = 0;               /* Dark grey */
 	cfg.bezel_grad = 1;             /* with a gradient */
 	cfg.bg_anim = 0;                /* the shapes, as before */
 	cfg.view = 4;         /* carousel */
