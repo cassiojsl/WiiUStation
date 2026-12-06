@@ -693,3 +693,7 @@
 { "Left / Right: categories   Up / Down: items", "Links / Rechts: categorieën   Omhoog / Omlaag: items" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu." },
 { "Clear icon cache", "Pictogramcache wissen" },
+{ "Warning", "Waarschuwing" },
+{ "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "Het gebruik van cheats kan onvoorspelbare gevolgen hebben voor games, zoals vastlopers, grafische fouten en beschadigde opgeslagen gegevens." },
+{ "Back up your saves first. If a game misbehaves, turn the cheats off.", "Maak eerst een back-up van je opgeslagen gegevens. Als een game problemen geeft, zet de cheats dan uit." },
+{ "Some codes may not work as expected depending on the game version.", "Sommige codes werken mogelijk niet zoals verwacht, afhankelijk van de versie van de game." },

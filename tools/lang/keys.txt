@@ -751,3 +751,8 @@ Close WiiUStation and go back to the Wii U Menu.
 Left / Right: categories   Up / Down: items
 The moving background of the menu: shapes, waves, snow or off. Menu only.
 Clear icon cache
+Warning
+Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.
+OK
+Back up your saves first. If a game misbehaves, turn the cheats off.
+Some codes may not work as expected depending on the game version.

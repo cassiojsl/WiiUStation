@@ -733,3 +733,8 @@
 750|Gauche / Droite : catégories   Haut / Bas : éléments
 751|Le fond animé du menu : formes, vagues, neige ou désactivé. Menu seulement.
 752|Vider le cache des icônes
+753|Avertissement
+754|L'utilisation de cheats peut avoir des effets imprévisibles sur les jeux : plantages, défauts graphiques et corruption des sauvegardes.
+755|OK
+756|Sauvegardez d'abord vos sauvegardes. Si un jeu se comporte mal, désactivez les cheats.
+757|Certains codes peuvent ne pas fonctionner comme prévu selon la version du jeu.

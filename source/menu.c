@@ -5268,8 +5268,38 @@ static void ra_progress_screen(void)
 	free(ic); free(ord); free(tried);
 }
 
+/* the first time the Cheats section is opened: a warning to accept */
+static void cheats_warning(void)
+{
+	poll_buttons();
+	T.down = T.tapped = 0;
+	transition();
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		draw_background();
+		draw_header(NULL, 0);
+		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
+		rrect(140, 100, 1000, 540, 26, card, 240);
+		text(fontTitle, 640, 155, "Warning", WHITE, 1);
+		/* each paragraph starts where the one above ended (translations are longer or shorter), the button after the last */
+		int y = text_wrap(fontItem, 640, 215, 900, "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", GREY);
+		y = text_wrap(fontSmall, 640, y + 14, 900, "Back up your saves first. If a game misbehaves, turn the cheats off.", DIM);
+		y = text_wrap(fontSmall, 640, y + 6, 900, "Some codes may not work as expected depending on the game version.", DIM);
+		SDL_Rect ok = { 640 - 130, y + 24, 260, 70 };
+		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
+		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
+		present();
+		if (wiiu_quit) return;
+		if (tap_in(ok.x, ok.y, ok.w, ok.h) || (b & WIIU_BTN_A)) break;
+	}
+	cfg.cheat_warned = 1;
+	settings_save();
+}
+
 static void cheats_screen(void)
 {
+	if (!cfg.cheat_warned) cheats_warning();
 	const char **labels, **values;
 	emu_cheats_poll();
 	int n = emu_cheat_count();
@@ -5374,13 +5404,13 @@ static int softcore_notice(void)
 	T.down = T.tapped = 0;
 	transition();
 	for (;;) {
-		SDL_Rect ok = { 640 - 130, 470, 260, 70 };
+		SDL_Rect ok = { 640 - 130, 500, 260, 70 };
 		poll_touch();
 		uint32_t b = poll_buttons();
 		draw_background();
 		draw_header(NULL, 0);
 		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
-		rrect(140, 170, 1000, 400, 26, card, 240);
+		rrect(140, 160, 1000, 440, 26, card, 240);
 		text(fontTitle, 640, 230, "Softcore only", WHITE, 1);
 		int y = text_wrap(fontSmall, 640, 295, 900, "WiiUStation supports only softcore achievements: hardcore mode is not available.", GREY);
 		text_wrap(fontSmall, 640, y + 12, 900, "Save states and cheats keep working, and your unlocks count as softcore.", GREY);

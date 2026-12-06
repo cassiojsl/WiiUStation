@@ -727,3 +727,8 @@
 { "Left / Right: categories   Up / Down: items", "Влево / Вправо: категории   Вверх / Вниз: пункты" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Анимированный фон меню: фигуры, волны, снег или выключен. Только в меню." },
 { "Clear icon cache", "Очистить кэш значков" },
+{ "Warning", "Предупреждение" },
+{ "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "Использование читов может непредсказуемо влиять на игры: вызывать зависания, графические сбои и повреждение сохранений." },
+{ "OK", "ОК" },
+{ "Back up your saves first. If a game misbehaves, turn the cheats off.", "Сначала сделайте резервную копию сохранений. Если игра работает неправильно, отключите читы." },
+{ "Some codes may not work as expected depending on the game version.", "В зависимости от версии игры некоторые коды могут работать не так, как ожидается." },

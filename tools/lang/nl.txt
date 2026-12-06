@@ -733,3 +733,8 @@
 750|Links / Rechts: categorieën   Omhoog / Omlaag: items
 751|De bewegende achtergrond van het menu: vormen, golven, sneeuw of uit. Alleen in het menu.
 752|Pictogramcache wissen
+753|Waarschuwing
+754|Het gebruik van cheats kan onvoorspelbare gevolgen hebben voor games, zoals vastlopers, grafische fouten en beschadigde opgeslagen gegevens.
+755|OK
+756|Maak eerst een back-up van je opgeslagen gegevens. Als een game problemen geeft, zet de cheats dan uit.
+757|Sommige codes werken mogelijk niet zoals verwacht, afhankelijk van de versie van de game.
