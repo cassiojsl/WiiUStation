@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.0.8
+
+### Added
+- **Controller auto-off** (Settings): how long a Wii Remote or Pro Controller stays on without any
+  button pressed: never (the default), 5, 10, 15 or 30 minutes, or 1 hour. Controllers no longer
+  disconnect after the system's own 5 minutes.
+- A warning the first time the Cheats section is opened: cheats can have unpredictable effects
+  (freezes, graphical glitches, corrupted saves), so back up your saves first, and some codes may not
+  work depending on the game version.
+- RetroAchievements > **Clear icon cache**, which also shows how much space the icons take.
+
+### Changed
+- The games list hides the folders the system creates on a drive (such as System Volume
+  Information) and, at the root of the SD card or a USB drive, the folders that have no games.
+- RetroAchievements icons are kept in one folder per game (`ra_badges/<game>`) and the cache is kept
+  under 20 MB: the games not used for the longest are removed first, and the loose files of older
+  versions are deleted. Icons that are needed again are downloaded again.
+
+### Fixed
+- A game reading or writing memory a PlayStation does not have (seen with some cheats on) closed the
+  app with a crash screen. The access is now skipped and the game goes on.
+- Resident Evil 3: a black screen that never went away after pressing L2 or picking up an item. The
+  emulated CD drive could get stuck "seeking" and then refused every Pause from the game. This fix
+  is for every game, not only this one.
+
 ## v1.0.7
 
 ### Added
