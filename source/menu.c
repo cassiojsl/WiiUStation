@@ -4530,7 +4530,7 @@ static void memcards(void)
 			text(fontItem, 640, 330, "No memory cards yet.", GREY, 1);
 			text_wrap(fontSmall, 640, 380, 1000, "Each game gets one in WiiUStation/saves. Cards from other emulators (.mcr, .mcd) can be copied there too.", DIM);
 		}
-		draw_footer(n ? "Y: delete card   Cards from other emulators (.mcr, .mcd) can be copied to WiiUStation/saves" : NULL);
+		draw_footer(n ? "Y: Delete card   Cards from other emulators (.mcr, .mcd) can be copied to WiiUStation/saves" : NULL);
 		present();
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
 		if (n && (b & WIIU_BTN_Y)) {
