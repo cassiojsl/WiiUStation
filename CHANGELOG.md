@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Resident Evil 3: Nemesis no longer gets stuck on a black screen (with the music still playing)
+  when the map is opened (L2) or an item is picked up. The emulated CD drive could stay "seeking"
+  forever when the game sent a new command before a seek had finished, and then refused every
+  Pause the game asked for.
+
 ## v1.0.7
 
 ### Added
