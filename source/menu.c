@@ -1446,13 +1446,40 @@ static int games_bases(const char **b)
 }
 static const char *edir(const entry_t *e, const char *def) { return e->base ? e->base : def; }
 
+/* folders the system creates on a drive: never games */
+static int is_system_dir(const char *n)
+{
+	return !strcasecmp(n, "System Volume Information") || !strcasecmp(n, "lost+found") || n[0] == '$' || !strcasecmp(n, "Recovery");
+}
+
+/* is there a game in this folder or in the ones below it? (depth and work are limited: a drive's root can be big) */
+static int dir_has_games_deep(const char *dir, int depth, int *budget)
+{
+	DIR *d = opendir(fs_path(dir));
+	if (!d) return 0;
+	int found = 0;
+	struct dirent *ent;
+	while (!found && *budget > 0 && (ent = readdir(d)) != NULL) {
+		if (ent->d_name[0] == '.') continue;
+		(*budget)--;
+		if (!(ent->d_type & DT_DIR)) { found = is_game_file(ent->d_name); continue; }
+		if (depth <= 0 || is_system_dir(ent->d_name)) continue;
+		char sub[768];
+		snprintf(sub, sizeof(sub), "%s/%s", dir, ent->d_name);
+		found = dir_has_games_deep(sub, depth - 1, budget);
+	}
+	closedir(d);
+	return found;
+}
+
 static int scan_dir(const char *path, entry_t **out)
 {
 	DIR *d = opendir(fs_path(path));
 	int n = 0, cap = 64;
 	entry_t *list = malloc(cap * sizeof(entry_t));
 	struct dirent *ent;
-	if (strcmp(path, WIIU_SD_ROOT) != 0 && !is_usb_root(path)) {
+	int atRoot = !strcmp(path, WIIU_SD_ROOT) || is_usb_root(path);
+	if (!atRoot) {
 		memset(&list[n], 0, sizeof(entry_t));
 		strcpy(list[n].name, "..");
 		list[n].idTried = 1;
@@ -1464,6 +1491,14 @@ static int scan_dir(const char *path, entry_t **out)
 			if (ent->d_name[0] == '.') continue;
 			int isdir = (ent->d_type & DT_DIR) != 0;
 			if (!isdir && !is_game_file(ent->d_name)) continue;
+			if (isdir && is_system_dir(ent->d_name)) continue;
+			if (isdir && atRoot) {
+				/* a drive's root: only the folders that have games in them (no empty or unrelated folders) */
+				char sub[768];
+				int budget = 3000;
+				snprintf(sub, sizeof(sub), "%s/%s", path, ent->d_name);
+				if (!dir_has_games_deep(sub, 3, &budget)) continue;
+			}
 			/* hide .bin tracks that belong to a .cue/.m3u in the same folder? keep simple */
 			if (n == cap) { cap *= 2; list = realloc(list, cap * sizeof(entry_t)); }
 			/* every field starts empty: a reused block of memory once left
@@ -3375,8 +3410,9 @@ static void bios_screen(void)
 static void retro_screen(void)
 {
 	const char *labels[3], *values[3];
-	char acct[160];
+	char acct[160], cache[32];
 	list_t L = { 0, 0 };
+	unsigned long cacheBytes = ra_badges_size();
 	transition();
 	for (;;) {
 		int n = 0, logged = ra_logged_in();
@@ -3386,6 +3422,9 @@ static void retro_screen(void)
 		else snprintf(acct, sizeof(acct), "%s", tr("Not logged in"));
 		labels[n] = "Account"; values[n++] = acct;
 		labels[n] = logged ? "Log out" : "Log in..."; values[n++] = NULL;
+		if (cacheBytes >= 1024 * 1024) snprintf(cache, sizeof(cache), "%.1f MB", cacheBytes / 1048576.0);
+		else snprintf(cache, sizeof(cache), "%lu KB", (cacheBytes + 1023) / 1024);
+		labels[n] = "Clear icon cache"; values[n++] = cache;
 		poll_touch();
 		uint32_t b = poll_buttons();
 		if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : n - 1;
@@ -3397,6 +3436,10 @@ static void retro_screen(void)
 		draw_footer(NULL);
 		present();
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
+		if ((t == 2) || ((b & WIIU_BTN_A) && L.sel == 2)) {
+			ra_badges_clear();
+			cacheBytes = ra_badges_size();
+		}
 		if ((t == 1) || ((b & WIIU_BTN_A) && L.sel == 1)) {
 			if (logged) {
 				ra_logout();

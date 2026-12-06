@@ -726,6 +726,7 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "Закрывает WiiUStation и возвращает в меню Wii U." },
 { "Left / Right: categories   Up / Down: items", "Влево / Вправо: категории   Вверх / Вниз: пункты" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Анимированный фон меню: фигуры, волны, снег или выключен. Только в меню." },
+{ "Clear icon cache", "Очистить кэш значков" },
 { "Warning", "Предупреждение" },
 { "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "Использование читов может непредсказуемо влиять на игры: вызывать зависания, графические сбои и повреждение сохранений." },
 { "OK", "ОК" },

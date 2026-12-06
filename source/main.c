@@ -32,6 +32,7 @@
 #include <dirent.h>
 
 #include "platform.h"
+#include "excskip.h"
 #include "libretro.h"
 
 wiiu_settings cfg;
@@ -383,7 +384,7 @@ static void settings_defaults(void)
 	cfg.rumble = 1;
 	cfg.audio = 1;
 	cfg.bezel = BEZEL_SHADOW;       /* Solid frame by default */
-	cfg.bezel_bg = 3;               /* Light grey */
+	cfg.bezel_bg = 0;               /* Dark grey */
 	cfg.bezel_grad = 1;             /* with a gradient */
 	cfg.bg_anim = 0;                /* the shapes, as before */
 	cfg.view = 4;         /* carousel */
@@ -2214,8 +2215,30 @@ static struct { int type, core; unsigned srr0, dar, dsisr, lr, ctr, cr, xer, gpr
 
 static int stack_ok(unsigned a) { return a >= 0x10000000u && a < 0xE0000000u && !(a & 3) && OSEffectiveToPhysical(a); }
 
+/* A game (or a cheat that corrupts it) that reads or writes memory a PS1 does not have, such as 0x712000B4, reaches
+ * an unmapped address of the Wii U from the recompiled code and would close the app.  When the faulting instruction
+ * is a plain load or store inside Lightrec's own code, it is stepped over (see excskip.h): a load gives 0, a store is
+ * dropped, and the game goes on.  The watchdog thread writes what happened to the log. */
+extern uint32_t wiiustation_jit_size;
+extern void *wiiustation_jit_base(void);
+static volatile unsigned excSurvived, excSurvAddr, excSurvPc;
+
+static int survive_bad_access(OSContext *c)
+{
+	unsigned base = (unsigned)(uintptr_t)wiiustation_jit_base();
+	if (!base || c->srr0 < base || c->srr0 >= base + wiiustation_jit_size) return 0;   /* not the game's recompiled code */
+	if (!(c->dsisr & 0x40000000)) return 0;                                              /* only "no such memory" */
+	if (!excskip_access(*(volatile unsigned *)c->srr0, (unsigned *)c->gpr, c->dar)) return 0;
+	excSurvAddr = c->dar;
+	excSurvPc = c->srr0;
+	excSurvived++;
+	c->srr0 += 4;
+	return 1;
+}
+
 static BOOL on_exception(OSContext *c, int type)
 {
+	if (type == 2 && survive_bad_access(c)) return TRUE;
 	if (!excSeen) {
 		excInfo.type = type; excInfo.core = (int)OSGetCoreId();
 		excInfo.srr0 = c->srr0; excInfo.dar = c->dar; excInfo.dsisr = c->dsisr;
@@ -2352,6 +2375,16 @@ static int watchdog_thread(void *ud)
 			SYSLaunchMenu();
 			SDL_Delay(4000);
 			_Exit(1);
+		}
+		{   /* the game touched memory a PS1 does not have and the app stepped over it (see survive_bad_access) */
+			static unsigned lastSurv;
+			unsigned sv = excSurvived;
+			if (sv != lastSurv) {
+				unsigned cyc = 0, pc = wiiustation_ps1_state(&cyc);
+				wlog("survived %u access(es) to memory a PS1 does not have (last: host address %08x, from the recompiled code at %08x); PS1 pc=%08x",
+				     sv, excSurvAddr, excSurvPc, pc);
+				lastSurv = sv;
+			}
 		}
 		uint32_t now = SDL_GetTicks();
 #ifdef WIIU_DEV

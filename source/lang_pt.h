@@ -128,6 +128,7 @@
 { "Circle", "Círculo" },
 { "Classic", "Clássico" },
 { "Classic TV", "TV clássica" },
+{ "Clear icon cache", "Limpar cache de ícones" },
 { "Click", "Clique" },
 { "Close WiiUStation and go back to the Wii U Menu.", "Fecha o WiiUStation e volta ao Menu do Wii U." },
 { "Close game", "Fechar jogo" },

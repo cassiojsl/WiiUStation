@@ -732,8 +732,9 @@
 749|Schließt WiiUStation und kehrt zum Wii U-Menü zurück.
 750|Links / Rechts: Kategorien   Oben / Unten: Einträge
 751|Der bewegte Hintergrund des Menüs: Formen, Wellen, Schnee oder aus. Nur im Menü.
-752|Warnung
-753|Die Verwendung von Cheats kann unvorhersehbare Auswirkungen auf Spiele haben und zu Abstürzen, Grafikfehlern und beschädigten Spielständen führen.
-754|OK
-755|Sichere zuerst deine Spielstände. Wenn ein Spiel Probleme macht, schalte die Cheats aus.
-756|Manche Codes funktionieren je nach Spielversion möglicherweise nicht wie erwartet.
+752|Symbol-Cache leeren
+753|Warnung
+754|Die Verwendung von Cheats kann unvorhersehbare Auswirkungen auf Spiele haben und zu Abstürzen, Grafikfehlern und beschädigten Spielständen führen.
+755|OK
+756|Sichere zuerst deine Spielstände. Wenn ein Spiel Probleme macht, schalte die Cheats aus.
+757|Manche Codes funktionieren je nach Spielversion möglicherweise nicht wie erwartet.

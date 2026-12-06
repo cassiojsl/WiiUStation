@@ -692,6 +692,7 @@
 { "Close WiiUStation and go back to the Wii U Menu.", "Ferme WiiUStation et revient au menu Wii U." },
 { "Left / Right: categories   Up / Down: items", "Gauche / Droite : catégories   Haut / Bas : éléments" },
 { "The moving background of the menu: shapes, waves, snow or off. Menu only.", "Le fond animé du menu : formes, vagues, neige ou désactivé. Menu seulement." },
+{ "Clear icon cache", "Vider le cache des icônes" },
 { "Warning", "Avertissement" },
 { "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "L'utilisation de cheats peut avoir des effets imprévisibles sur les jeux : plantages, défauts graphiques et corruption des sauvegardes." },
 { "Back up your saves first. If a game misbehaves, turn the cheats off.", "Sauvegardez d'abord vos sauvegardes. Si un jeu se comporte mal, désactivez les cheats." },

@@ -732,8 +732,9 @@
 749|Ferme WiiUStation et revient au menu Wii U.
 750|Gauche / Droite : catégories   Haut / Bas : éléments
 751|Le fond animé du menu : formes, vagues, neige ou désactivé. Menu seulement.
-752|Avertissement
-753|L'utilisation de cheats peut avoir des effets imprévisibles sur les jeux : plantages, défauts graphiques et corruption des sauvegardes.
-754|OK
-755|Sauvegardez d'abord vos sauvegardes. Si un jeu se comporte mal, désactivez les cheats.
-756|Certains codes peuvent ne pas fonctionner comme prévu selon la version du jeu.
+752|Vider le cache des icônes
+753|Avertissement
+754|L'utilisation de cheats peut avoir des effets imprévisibles sur les jeux : plantages, défauts graphiques et corruption des sauvegardes.
+755|OK
+756|Sauvegardez d'abord vos sauvegardes. Si un jeu se comporte mal, désactivez les cheats.
+757|Certains codes peuvent ne pas fonctionner comme prévu selon la version du jeu.

@@ -732,8 +732,9 @@
 749|Cierra WiiUStation y vuelve al menú de Wii U.
 750|Izquierda / Derecha: categorías   Arriba / Abajo: elementos
 751|El fondo animado del menú: figuras, ondas, nieve o apagado. Solo en el menú.
-752|Aviso
-753|El uso de trucos puede tener efectos impredecibles en los juegos, causando bloqueos, fallos gráficos y corrupción de partidas guardadas.
-754|Aceptar
-755|Haz una copia de tus partidas guardadas antes. Si un juego falla, desactiva los trucos.
-756|Algunos códigos pueden no funcionar como se espera según la versión del juego.
+752|Borrar caché de iconos
+753|Aviso
+754|El uso de trucos puede tener efectos impredecibles en los juegos, causando bloqueos, fallos gráficos y corrupción de partidas guardadas.
+755|Aceptar
+756|Haz una copia de tus partidas guardadas antes. Si un juego falla, desactiva los trucos.
+757|Algunos códigos pueden no funcionar como se espera según la versión del juego.
