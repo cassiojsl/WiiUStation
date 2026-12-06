@@ -931,7 +931,19 @@ static void draw_footer(const char *hint)
 	hint = tr(hint);
 	int room = 1240 - x, w = draw_hint(x, hint, 0);
 	if (w <= room) { draw_hint(x, hint, 1); return; }
-	/* too long: it scrolls (pause, scroll to the end, pause, again) */
+	/* too long: the first part (up to three spaces) stays, the rest scrolls
+	 * (pause, scroll to the end, pause, again) */
+	const char *gap = strstr(hint, "   ");
+	if (gap && gap > hint) {
+		char head[160];
+		snprintf(head, sizeof(head), "%.*s", (int)(gap - hint), hint);
+		x += draw_hint(x, head, 1) + 34;
+		while (*gap == ' ') gap++;
+		hint = gap;
+		room = 1240 - x;
+		w = draw_hint(x, hint, 0);
+		if (w <= room) { draw_hint(x, hint, 1); return; }
+	}
 	static char shownHint[256];
 	static uint32_t start;
 	uint32_t now = SDL_GetTicks();
