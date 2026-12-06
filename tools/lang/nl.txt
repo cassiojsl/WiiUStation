@@ -736,3 +736,4 @@
 753|Het gebruik van cheats kan onvoorspelbare gevolgen hebben voor games, zoals vastlopers, grafische fouten en beschadigde opgeslagen gegevens.
 754|OK
 755|Maak eerst een back-up van je opgeslagen gegevens. Als een game problemen geeft, zet de cheats dan uit.
+756|Sommige codes werken mogelijk niet zoals verwacht, afhankelijk van de versie van de game.

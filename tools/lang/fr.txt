@@ -736,3 +736,4 @@
 753|L'utilisation de cheats peut avoir des effets imprévisibles sur les jeux : plantages, défauts graphiques et corruption des sauvegardes.
 754|OK
 755|Sauvegardez d'abord vos sauvegardes. Si un jeu se comporte mal, désactivez les cheats.
+756|Certains codes peuvent ne pas fonctionner comme prévu selon la version du jeu.

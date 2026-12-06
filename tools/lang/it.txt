@@ -736,3 +736,4 @@
 753|L'uso dei trucchi può avere effetti imprevedibili sui giochi, causando blocchi, difetti grafici e corruzione dei salvataggi.
 754|OK
 755|Fai prima una copia dei tuoi salvataggi. Se un gioco dà problemi, disattiva i trucchi.
+756|Alcuni codici potrebbero non funzionare come previsto a seconda della versione del gioco.

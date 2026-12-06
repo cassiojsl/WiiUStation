@@ -5240,8 +5240,9 @@ static void cheats_warning(void)
 		SDL_Rect ok = { 640 - 130, 500, 260, 70 };
 		rrect(140, 160, 1000, 440, 26, card, 240);
 		text(fontTitle, 640, 225, "Warning", WHITE, 1);
-		text_wrap(fontItem, 640, 280, 880, "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", GREY);
-		text_wrap(fontSmall, 640, 420, 880, "Back up your saves first. If a game misbehaves, turn the cheats off.", DIM);
+		text_wrap(fontItem, 640, 270, 880, "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", GREY);
+		int y2 = text_wrap(fontSmall, 640, 390, 880, "Back up your saves first. If a game misbehaves, turn the cheats off.", DIM);
+		text_wrap(fontSmall, 640, y2 + 8, 880, "Some codes may not work as expected depending on the game version.", DIM);
 		rrect(ok.x, ok.y, ok.w, ok.h, 35, hl, 255);
 		text(fontItem, ok.x + ok.w / 2, ok.y + ok.h / 2, "OK", WHITE, 1);
 		present();

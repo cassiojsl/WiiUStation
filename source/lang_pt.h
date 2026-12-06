@@ -572,6 +572,7 @@
 { "Solid", "Sólido" },
 { "Solid frame", "Moldura sólida" },
 { "Solid: one colour. Gradient: fades from that colour to a darker shade at the bottom.", "Sólido: uma cor. Degradê: vai da cor escolhida até um tom mais escuro embaixo." },
+{ "Some codes may not work as expected depending on the game version.", "Alguns códigos podem não funcionar como esperado, dependendo da versão do jogo." },
 { "Some menus draw 640x480 and run slow. Auto shows half of the lines when the game is slow; Always does it all the time.", "Alguns menus desenham em 640x480 e ficam lentos. Automático mostra metade das linhas quando o jogo está lento; Sempre faz isso o tempo todo." },
 { "Sorted by: %s", "Ordem: %s" },
 { "Sound", "Som" },

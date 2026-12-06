@@ -705,3 +705,4 @@
 { "Warning", "Avviso" },
 { "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "L'uso dei trucchi può avere effetti imprevedibili sui giochi, causando blocchi, difetti grafici e corruzione dei salvataggi." },
 { "Back up your saves first. If a game misbehaves, turn the cheats off.", "Fai prima una copia dei tuoi salvataggi. Se un gioco dà problemi, disattiva i trucchi." },
+{ "Some codes may not work as expected depending on the game version.", "Alcuni codici potrebbero non funzionare come previsto a seconda della versione del gioco." },

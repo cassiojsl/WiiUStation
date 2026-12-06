@@ -733,3 +733,4 @@
 { "Warning", "警告" },
 { "Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.", "チートを使用すると、ゲームに予期しない影響が出ることがあり、フリーズ、画面の乱れ、セーブデータの破損が起こる場合があります。" },
 { "Back up your saves first. If a game misbehaves, turn the cheats off.", "先にセーブデータをバックアップしてください。ゲームの動作がおかしい場合は、チートをオフにしてください。" },
+{ "Some codes may not work as expected depending on the game version.", "ゲームのバージョンによっては、一部のコードが期待どおりに動作しないことがあります。" },

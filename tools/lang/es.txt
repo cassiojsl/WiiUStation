@@ -736,3 +736,4 @@
 753|El uso de trucos puede tener efectos impredecibles en los juegos, causando bloqueos, fallos gráficos y corrupción de partidas guardadas.
 754|Aceptar
 755|Haz una copia de tus partidas guardadas antes. Si un juego falla, desactiva los trucos.
+756|Algunos códigos pueden no funcionar como se espera según la versión del juego.

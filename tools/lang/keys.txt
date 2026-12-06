@@ -754,3 +754,4 @@ Warning
 Using cheats can have unpredictable effects on games, causing freezes, graphical glitches and corrupted save data.
 OK
 Back up your saves first. If a game misbehaves, turn the cheats off.
+Some codes may not work as expected depending on the game version.
