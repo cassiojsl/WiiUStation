@@ -724,3 +724,7 @@
 { "Choose the folder", "Scegli la cartella" },
 { "Skip: use one USB drive", "Salta: usa una sola unità USB" },
 { "Not used", "Non usata" },
+{ "Achievement unlocked", "Obiettivo sbloccato" },
+{ "Source code is available on GitHub.", "Il codice sorgente è disponibile su GitHub." },
+{ "Game covers  -  cassiojsl/psx-covers", "Copertine dei giochi  -  cassiojsl/psx-covers" },
+{ "Game bezels  -  The Bezel Project (bezelproject-PSX)", "Cornici dei giochi  -  The Bezel Project (bezelproject-PSX)" },

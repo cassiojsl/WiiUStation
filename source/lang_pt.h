@@ -742,3 +742,7 @@
 { "points", "pontos" },
 { "with or endorsed by Sony or Nintendo.", "nem endossado pela Sony ou pela Nintendo." },
 { "wut  -  devkitPro and the Wii U homebrew community", "wut  -  devkitPro e a comunidade homebrew do Wii U" },
+{ "Achievement unlocked", "Conquista desbloqueada" },
+{ "Source code is available on GitHub.", "O código-fonte está disponível no GitHub." },
+{ "Game bezels  -  The Bezel Project (bezelproject-PSX)", "Molduras dos jogos  -  The Bezel Project (bezelproject-PSX)" },
+{ "Save states", "Estados salvos" },

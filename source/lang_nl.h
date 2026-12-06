@@ -713,3 +713,7 @@
 { "Choose the folder", "Map kiezen" },
 { "Skip: use one USB drive", "Overslaan: één USB-schijf gebruiken" },
 { "Not used", "Niet gebruikt" },
+{ "Achievement unlocked", "Prestatie ontgrendeld" },
+{ "Source code is available on GitHub.", "De broncode is beschikbaar op GitHub." },
+{ "Game covers  -  cassiojsl/psx-covers", "Spelhoezen  -  cassiojsl/psx-covers" },
+{ "Game bezels  -  The Bezel Project (bezelproject-PSX)", "Spelframes  -  The Bezel Project (bezelproject-PSX)" },
