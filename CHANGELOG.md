@@ -12,8 +12,6 @@
 - RetroAchievements > **Clear icon cache**, which also shows how much space the icons take.
 
 ### Changed
-- The default border is now the Solid frame in dark grey with a gradient (it was light grey). Your
-  saved choice is kept.
 - The games list hides the folders the system creates on a drive (such as System Volume
   Information) and, at the root of the SD card or a USB drive, the folders that have no games.
 - RetroAchievements icons are kept in one folder per game (`ra_badges/<game>`) and the cache is kept
