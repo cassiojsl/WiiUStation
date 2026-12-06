@@ -750,3 +750,4 @@ Who made WiiUStation and the projects it uses.
 Close WiiUStation and go back to the Wii U Menu.
 Left / Right: categories   Up / Down: items
 The moving background of the menu: shapes, waves, snow or off. Menu only.
+Clear icon cache

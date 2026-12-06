@@ -3375,8 +3375,9 @@ static void bios_screen(void)
 static void retro_screen(void)
 {
 	const char *labels[3], *values[3];
-	char acct[160];
+	char acct[160], cache[32];
 	list_t L = { 0, 0 };
+	unsigned long cacheBytes = ra_badges_size();
 	transition();
 	for (;;) {
 		int n = 0, logged = ra_logged_in();
@@ -3386,6 +3387,9 @@ static void retro_screen(void)
 		else snprintf(acct, sizeof(acct), "%s", tr("Not logged in"));
 		labels[n] = "Account"; values[n++] = acct;
 		labels[n] = logged ? "Log out" : "Log in..."; values[n++] = NULL;
+		if (cacheBytes >= 1024 * 1024) snprintf(cache, sizeof(cache), "%.1f MB", cacheBytes / 1048576.0);
+		else snprintf(cache, sizeof(cache), "%lu KB", (cacheBytes + 1023) / 1024);
+		labels[n] = "Clear icon cache"; values[n++] = cache;
 		poll_touch();
 		uint32_t b = poll_buttons();
 		if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : n - 1;
@@ -3397,6 +3401,10 @@ static void retro_screen(void)
 		draw_footer(NULL);
 		present();
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
+		if ((t == 2) || ((b & WIIU_BTN_A) && L.sel == 2)) {
+			ra_badges_clear();
+			cacheBytes = ra_badges_size();
+		}
 		if ((t == 1) || ((b & WIIU_BTN_A) && L.sel == 1)) {
 			if (logged) {
 				ra_logout();
