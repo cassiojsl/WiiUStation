@@ -382,6 +382,7 @@
 { "Most progress first", "Mais progresso primeiro" },
 { "Mouse speed", "Velocidade do mouse" },
 { "Mouse: drag on the GamePad or use the right stick. ZR = left, ZL = right button.", "Mouse: arraste no GamePad ou use o analógico direito. ZR = botão esquerdo, ZL = direito." },
+{ "Turns off the Wii Remote and Pro Controller after this long without use, to save the batteries.", "Desliga o Wii Remote e o Pro Controller depois desse tempo sem uso, para poupar as pilhas." },
 { "Moves the Wii Remote's aim sideways if the shots land to the left or right of where you point.", "Move a mira do Wii Remote para o lado se os tiros caem à esquerda ou à direita de onde você aponta." },
 { "Moves the Wii Remote's aim up or down if the shots land above or below where you point.", "Move a mira do Wii Remote para cima ou para baixo se os tiros caem acima ou abaixo de onde você aponta." },
 { "Mozilla CA certificate store (certifi)", "Certificados da Mozilla (certifi)" },

@@ -2628,6 +2628,7 @@ static void settings(void)
 		"Up to 5 players, for games that support the Multitap.",
 		"With the GamePad on, it is player 1. Choose the Wii controllers to make the Pro Controller or Wii Remote player 1.",
 		"Point the Wii Remote at the screen to use the menu. It needs a sensor bar: the GamePad's or the TV's.",
+		"Turns off the Wii Remote and Pro Controller after this long without use, to save the batteries.",
 		"Moves the Wii Remote's aim sideways if the shots land to the left or right of where you point.",
 		"Moves the Wii Remote's aim up or down if the shots land above or below where you point.",
 		"Change which Wii U button does what.",
