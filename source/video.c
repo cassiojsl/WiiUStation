@@ -155,7 +155,9 @@ void video_set_pixel_format(int fmt)
  * with the scenes. The lock is kept per resolution (games switch between
  * 240 and 480 lines). If picture ever shows up inside the cropped area (an
  * FMV with bars followed by gameplay without them) the crop is released at
- * once and measured again. */
+ * once and measured again. While locked every frame is checked (a few rows,
+ * cheap), so a title the game draws inside the bars (RE3 "Uptown") that
+ * stays up for under a second is not cut off. */
 #define ZSLOTS 4
 static struct {
 	int w, h;
@@ -321,7 +323,7 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 		convTicks += c2 - c0;
 	}
 
-	if (cfg.aspect == WIIU_ASPECT_ZOOM && ((n++ % 15) == 0 || (int)w != frameW || (int)h != frameH))
+	if (cfg.aspect == WIIU_ASPECT_ZOOM && ((n++ % 15) == 0 || (zc && zc->locked) || (int)w != frameW || (int)h != frameH))
 		measure_borders(data, w, h, pitch);
 	frameW = w;
 	frameH = h;
