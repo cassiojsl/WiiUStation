@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **Light gun for player 2**: Settings > Player 2 controller now offers GunCon and Justifier. Player 2
+  aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons
+  from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
+  Wii Remote. Not available on a multitap.
+
 ### Fixed
 - Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was
   saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads,

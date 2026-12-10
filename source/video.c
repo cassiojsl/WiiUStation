@@ -499,6 +499,9 @@ void video_set_widescreen(int on) { wideOn = on; }
 
 static int crossOn, crossX, crossY;
 void video_set_crosshair(int on, int gx, int gy) { crossOn = on; crossX = gx; crossY = gy; }
+/* player 2's light gun: a second crosshair, blue */
+static int cross2On, cross2X, cross2Y;
+void video_set_crosshair2(int on, int gx, int gy) { cross2On = on; cross2X = gx; cross2Y = gy; }
 
 static void compute_dest(SDL_Rect *r, const SDL_Rect *src)
 {
@@ -1147,16 +1150,19 @@ void video_draw_game(int dim)
 		SDL_RenderSetLogicalSize(renderer, 1280, 720);
 		draw_curved(&dst);
 	}
-	if (crossOn && dst.w > 0) {
-		/* light-gun crosshair (aiming by motion) */
-		float fx = (crossX + 32767.0f) / 65534.0f * frameW, fy = (crossY + 32767.0f) / 65534.0f * frameH;
+	for (int c = 0; c < 2 && dst.w > 0; c++) {
+		/* light-gun crosshair (aiming by motion, or the second player's gun) */
+		if (!(c ? cross2On : crossOn)) continue;
+		int cx = c ? cross2X : crossX, cy = c ? cross2Y : crossY;
+		float fx = (cx + 32767.0f) / 65534.0f * frameW, fy = (cy + 32767.0f) / 65534.0f * frameH;
 		int sx = dst.x + (int)((fx - src.x) * dst.w / src.w), sy = dst.y + (int)((fy - src.y) * dst.h / src.h);
 		SDL_Rect hl[4] = { { sx - 18, sy - 2, 12, 4 }, { sx + 6, sy - 2, 12, 4 },
 		                   { sx - 2, sy - 18, 4, 12 }, { sx - 2, sy + 6, 4, 12 } };
 		SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 160);
 		for (int i = 0; i < 4; i++) { SDL_Rect o = { hl[i].x - 1, hl[i].y - 1, hl[i].w + 2, hl[i].h + 2 }; SDL_RenderFillRect(renderer, &o); }
-		SDL_SetRenderDrawColor(renderer, 255, 60, 60, 255);
+		if (c) SDL_SetRenderDrawColor(renderer, 70, 140, 255, 255);
+		else SDL_SetRenderDrawColor(renderer, 255, 60, 60, 255);
 		SDL_RenderFillRects(renderer, hl, 4);
 	}
 	if (gbTex) {

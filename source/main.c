@@ -135,7 +135,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "bios_hle",   &cfg.bios_hle,   0, 1 },
 	{ "bootlogo",   &cfg.bootlogo,   0, 1 },
 	{ "analog",     &cfg.analog,     -1, PAD_COUNT - 1 },
-	{ "analog2",    &cfg.analog2,    -1, PAD_NEGCON },
+	{ "analog2",    &cfg.analog2,    -1, PAD_JUSTIFIER },
 	{ "deadzone",   &cfg.deadzone,   0, 6 },
 	{ "aimx",       &cfg.aimx,       -15, 15 },
 	{ "aimy",       &cfg.aimy,       -15, 15 },
@@ -952,8 +952,11 @@ static int port_type(int port)
 {
 	int t = port == 0 ? cfg.analog : cfg.analog2;
 	if (t == PAD_AUTO) t = gameAnalog ? PAD_DUALSHOCK : PAD_DIGITAL;
+	/* a light gun for player 2 only on port 2 (not on a multitap), and never a mouse */
+	if (port != 0 && (t == PAD_MOUSE || ((t == PAD_GUNCON || t == PAD_JUSTIFIER) && (port != 1 || cfg.multitap)))) t = PAD_DIGITAL;
 	return t;
 }
+static int is_gun(int t) { return t == PAD_GUNCON || t == PAD_JUSTIFIER; }
 /* sticks are read as sticks (not as the d-pad) */
 static int port_is_analog(int port) { return port_type(port) != PAD_DIGITAL; }
 
@@ -1010,6 +1013,9 @@ static gunbtns_t gun_buttons(const wiiu_pad_state *w)
 	return g;
 }
 
+/* player 2's gun: aimed by the Wii Remote that is player 2 */
+static struct { int ir, irIn, gx, gy; } aim2;
+
 /* touch state for the gun and the mouse, updated once per frame */
 static struct { int down, inside, gx, gy, lastX, lastY, dx, dy, ir, irIn, irShot, irReload, irA, irB, irStart; } touch;
 
@@ -1030,9 +1036,10 @@ static void touch_update(void)
 
 	/* a Wii Remote pointing at the sensor bar is the gun: B shoots, A reloads */
 	touch.ir = touch.irA = touch.irB = touch.irStart = 0;
+	int p2pad = is_gun(port_type(1)) ? pad_for_port(1) : -1;   /* its remote aims player 2's gun, not player 1's */
 	for (int i = 1; i < WIIU_MAX_PADS; i++) {
 		const wiiu_pad_state *w = wiiu_input_get(i);
-		if (!w->connected || !w->ir_valid) continue;
+		if (!w->connected || !w->ir_valid || i == p2pad) continue;
 		int gx, gy;
 		touch.irIn = video_screen_to_game((int)w->ir_x, (int)w->ir_y, &gx, &gy);
 		if (touch.irIn) {
@@ -1050,6 +1057,22 @@ static void touch_update(void)
 		touch.ir = 1;
 		break;
 	}
+
+	aim2.ir = 0;
+	if (p2pad > 0) {
+		const wiiu_pad_state *w = wiiu_input_get(p2pad);
+		if (w->connected && w->ir_valid) {
+			int gx, gy;
+			aim2.irIn = video_screen_to_game((int)w->ir_x, (int)w->ir_y, &gx, &gy);
+			if (aim2.irIn) {
+				gx += cfg.aimx * 655; gy += cfg.aimy * 655;
+				aim2.gx = gx < -32767 ? -32767 : gx > 32767 ? 32767 : gx;
+				aim2.gy = gy < -32767 ? -32767 : gy > 32767 ? 32767 : gy;
+			}
+			aim2.ir = 1;
+		}
+	}
+	video_set_crosshair2(aim2.ir, aim2.gx, aim2.gy);
 
 	/* aim by turning the GamePad: integrate the turn speed; L re-centres */
 	if (cfg.gyroaim && (cfg.analog == PAD_GUNCON || cfg.analog == PAD_JUSTIFIER) && gp->connected) {
@@ -2477,7 +2500,7 @@ static void run_game(void)
 	{ extern unsigned wiiustation_chd_reads; extern unsigned long long wiiustation_chd_us; prevReads = wiiustation_chd_reads; prevUs = wiiustation_chd_us; }
 	wdActive = 1;
 	wiiu_input_pointer_menu(0);          /* the pointer is for the menu only */
-	wiiu_input_gun(port_type(0) == PAD_GUNCON || port_type(0) == PAD_JUSTIFIER);   /* a Wii Remote aims the light gun */
+	wiiu_input_gun(is_gun(port_type(0)) || is_gun(port_type(1)));   /* a Wii Remote aims the light gun */
 	log_controllers(1);
 	wiiu_home_button_ingame(1);
 	video_set_ingame(1);

@@ -179,6 +179,7 @@ void video_set_game_id(const char *id);
 int  video_screen_to_game(int sx, int sy, int *gx, int *gy);
 void video_set_widescreen(int on);
 void video_set_crosshair(int on, int gx, int gy);   /* game coords -32767..32767 */
+void video_set_crosshair2(int on, int gx, int gy);  /* player 2's gun */
 void video_fade_in(void);
 void video_set_ingame(int ingame);
 void video_set_vsync(int on);

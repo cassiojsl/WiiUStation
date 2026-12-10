@@ -2957,7 +2957,16 @@ static void settings(void)
 			case PAD_JUSTIFIER: status("Light gun: touch the GamePad screen to shoot, touch outside the picture to reload."); break;
 			}
 			break;
-		case S_PAD2:   cfg.analog2 = (cfg.analog2 + 1 + PAD_NEGCON + 2 + dir) % (PAD_NEGCON + 2) - 1; break;
+		case S_PAD2: {
+			/* Auto, Digital, DualShock, neGcon, GunCon, Justifier (no mouse for player 2) */
+			static const int opts[6] = { PAD_AUTO, PAD_DIGITAL, PAD_DUALSHOCK, PAD_NEGCON, PAD_GUNCON, PAD_JUSTIFIER };
+			int k = 0;
+			for (int i = 0; i < 6; i++) if (opts[i] == cfg.analog2) k = i;
+			cfg.analog2 = opts[(k + 6 + dir) % 6];
+			if (cfg.analog2 == PAD_GUNCON || cfg.analog2 == PAD_JUSTIFIER)
+				status("Player 2 light gun: aimed by player 2's Wii Remote (sensor bar), not on a multitap.");
+			break;
+		}
 		case S_WIDE:
 			cfg.widescreen = !cfg.widescreen;
 			if (cfg.widescreen) status("Uses the game's widescreen code from its .cht file (a cheat named widescreen or 16:9).");
