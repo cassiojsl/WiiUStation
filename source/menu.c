@@ -3716,8 +3716,14 @@ static void controls(void)
 	for (;;) {
 		labels[0] = "Controller";
 		values[0] = wii ? "Wii Remote + Nunchuk" : "GamePad, Pro, Classic";
+		int gun = wii && (cfg.analog == PAD_GUNCON || cfg.analog == PAD_JUSTIFIER);
 		for (int i = 0; i < 16; i++) {
 			labels[1 + i] = psx[i];
+			if (gun) {                /* the light gun reads these buttons of the Wii Remote */
+				int id = order[i];
+				labels[1 + i] = id == 1 ? "Square (gun trigger)" : id == 9 ? "Triangle (gun reload)" :
+				                id == 8 ? "Circle (gun A)" : id == 0 ? "Cross (gun B)" : psx[i];
+			}
 			values[1 + i] = wii ? wr_name(cfg.wmap[order[i]]) : wiiu_btn_name(cfg.map[order[i]]);
 		}
 		labels[17] = "Reset to default";
