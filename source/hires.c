@@ -1399,6 +1399,7 @@ static int draw_prepared(double waitMs)
  *   <app>/dumps/<n>-ps1.vram      the core's VRAM as the core keeps it: 1024x512 little-endian 16-bit words
  *   <app>/dumps/<n>-2x.bmp        the 2x VRAM texture, 2048x1024, colour
  *   <app>/dumps/<n>-2x-alpha.bmp  the same texture's alpha channel (grey)
+ *   <app>/dumps/<n>-shadow.vram   the first pass's 1x copy of VRAM; <n>-diff.bmp marks (red) where it differs from the core's
  *   <app>/dumps/<n>-info.txt      drawing state, display area, size of the frame, this frame's commands */
 static int dumpStage;                  /* 0 none, 1: the core's VRAM is copied, the 2x one is read at the next frame */
 static int dumpNo;
@@ -1527,6 +1528,37 @@ static void dump_write(void)
 	FILE *f = fopen(path, "wb");
 	if (f) { fwrite(dumpVram, 1, 1024 * 512 * 2, f); fclose(f); }
 	wlog("hires dump %03d: ps1.vram %s", dumpNo, f ? "written" : "NOT written");
+	/* the first pass's 1x copy of VRAM (the commands replayed on the CPU) against the core's VRAM: where they differ,
+	 * a command did not reach us (or was replayed wrong), so the 2x picture cannot be right there either */
+	int shDiff = 0, shX0 = 1024, shY0 = 512, shX1 = -1, shY1 = -1;
+	if (shadow) {
+		snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-shadow.vram", dumpNo);
+		f = fopen(path, "wb");
+		if (f) { fwrite(shadow, 1, 1024 * 512 * 2, f); fclose(f); }
+		uint32_t *dp = malloc(1024 * 512 * 4);
+		for (int y = 0; y < 512; y++)
+			for (int x = 0; x < 1024; x++) {
+				unsigned a = le16(shadow[y * 1024 + x]) & 0x7fff, b = le16(dumpVram[y * 1024 + x]) & 0x7fff;
+				int d = a != b;
+				if (d) {
+					shDiff++;
+					if (x < shX0) shX0 = x;
+					if (x > shX1) shX1 = x;
+					if (y < shY0) shY0 = y;
+					if (y > shY1) shY1 = y;
+				}
+				if (dp) {
+					unsigned g = ((b & 31) + ((b >> 5) & 31) + ((b >> 10) & 31)) * 8 / 3 / 3;   /* the core's picture, dark */
+					dp[y * 1024 + x] = d ? 0xFFFF0000u : (0xFF000000u | g << 16 | g << 8 | g);
+				}
+			}
+		if (dp) {
+			SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(dp, 1024, 512, 32, 1024 * 4, SDL_PIXELFORMAT_ARGB8888);
+			if (s) { dump_save(s, "diff.bmp"); SDL_FreeSurface(s); }
+			free(dp);
+		}
+		wlog("hires dump %03d: the 1x copy differs from the core's VRAM in %d pixels, box %d,%d - %d,%d", dumpNo, shDiff, shX0, shY0, shX1, shY1);
+	}
 	if (dumpBlob) {
 		snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-cmds.bin", dumpNo);
 		f = fopen(path, "wb");
@@ -1576,6 +1608,9 @@ static void dump_write(void)
 		           "scale: %d\nshown frame (hires_frame w x h): %u x %u\nframe number: %u\n",
 		        dumpSx, dumpSy, dumpHres, dumpVres, dumpPx, dumpPy, dumpPw, dumpPh, dumpRgb24, dumpWords, SCALE,
 		        shownW, shownH, frameNo);
+		fprintf(f, "1x copy vs core VRAM: %d pixels differ, box %d,%d - %d,%d (diff.bmp: red = differs; shadow.vram is the copy)\n",
+		        shDiff, shX0, shY0, shX1, shY1);
+		fprintf(f, "settings: hires_fast=%d frameskip=%d dithering=%d gpu_thread=%d\n", cfg.hires_fast, cfg.frameskip, cfg.dithering, cfg.gpu_thread);
 		fclose(f);
 	}
 	wlog("hires dump %03d written to " WIIU_APP_DIR "/dumps", dumpNo);
