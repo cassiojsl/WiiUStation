@@ -1409,7 +1409,8 @@ static int dumpWords;
 /* file: "HCMD", count, then per frame: call number, word count, dropped flag, the 8 drawing-state words at its start, the words.
  * the command lists of the last frames (the 2x picture is built from them), saved with the dump so the
  * commands that drew or erased something can be found offline */
-#define DUMP_RING 8
+#define DUMP_RING 180                   /* about 3 seconds: move the selection, then press the dump hotkey */
+#define DUMP_FRAME_MAX 32768            /* words kept of one frame (a big image or video frame is cut: dropped = 2) */
 static struct { uint32_t *w; int n, cap, dropped; unsigned call; uint32_t ex0[8]; } cring[DUMP_RING];
 static int cringPos;
 static unsigned hiresCalls;
@@ -1419,6 +1420,7 @@ static size_t dumpBlobLen;
 static void ring_push(const uint32_t *w, int n, int dropped_)
 {
 	int i = cringPos++ % DUMP_RING;
+	if (n > DUMP_FRAME_MAX) { n = DUMP_FRAME_MAX; dropped_ = 2; }
 	if (n > cring[i].cap) {
 		uint32_t *nw = (uint32_t *)realloc(cring[i].w, (size_t)n * 4);
 		if (!nw) { cring[i].n = 0; return; }
