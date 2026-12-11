@@ -4308,46 +4308,12 @@ static int scan_cards(void)
 	return n;
 }
 
-/* pick a card; skip = a file name not to offer (the source of a copy) */
-static int pick_card(const char *title, const char *skip, char *out, size_t on)
-{
-	int n = scan_cards(), m = 0;
-	const char *labels[MAXCARDS];
-	static char shown[MAXCARDS][256];
-	for (int i = 0; i < n; i++) {
-		if (skip && !strcmp(cardNames[i], skip)) continue;
-		snprintf(shown[m], 256, "%s", cardNames[i]);
-		labels[m] = shown[m];
-		m++;
-	}
-	list_t L = { 0, 0 };
-	transition();
-	for (;;) {
-		poll_touch();
-		uint32_t b = poll_buttons();
-		int pick = -1;
-		if (m) {
-			if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : m - 1;
-			if (b & WIIU_BTN_DOWN) L.sel = L.sel < m - 1 ? L.sel + 1 : 0;
-			if (b & WIIU_BTN_A) pick = L.sel;
-		}
-		draw_background();
-		int back = draw_header(title, 1);
-		if (m) { int t = list_run(&L, labels, NULL, m, 0, NULL, NULL); if (t >= 0) pick = t; }
-		else text(fontItem, 640, 360, "No other memory cards.", GREY, 1);
-		draw_footer(NULL);
-		present();
-		if (back || (b & WIIU_BTN_B) || wiiu_quit) return 0;
-		if (pick >= 0) { snprintf(out, on, "%s", shown[pick]); return 1; }
-	}
-}
-
 /* One memory card like the PlayStation's own screen: the 15 blocks as a grid of
  * big, animated icons, with the selected save's details beside it. */
 static void card_view(const char *file)
 {
 	enum { COLS = 5, CW = 140, GAP = 10, GX = 60, GY = 128 };
-	static uint8_t card[MC_SIZE], other[MC_SIZE];
+	static uint8_t card[MC_SIZE];
 	static mc_save_t saves[15];
 	SDL_Texture *icons[15][3] = { { 0 } };
 	int owner[15];                         /* block cell -> index in saves, or -1 */
@@ -4447,7 +4413,7 @@ static void card_view(const char *file)
 			}
 		}
 		draw_footer(locked ? "This card belongs to the game that is running: close the game to change it" :
-		            n ? "Y: delete   X: copy to another card" : NULL);
+		            n ? "Y: delete" : NULL);
 		present();
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) break;
 		int sel = cell >= 0 ? owner[cell] : -1;
@@ -4462,22 +4428,6 @@ static void card_view(const char *file)
 				delArm = SDL_GetTicks();
 				status("Press Y again to delete this save.");
 			}
-		}
-		if (b & WIIU_BTN_X) {
-			char target[256], tpath[600];
-			if (pick_card("Copy to which card?", file, target, sizeof(target))) {
-				snprintf(tpath, sizeof(tpath), "%s/%s", WIIU_SAVE_DIR, target);
-				int busy = emu_memcard_path(inuse, sizeof(inuse)) && !strcmp(inuse, tpath);
-				if (busy) status("That card belongs to the game that is running.");
-				else if (!mc_load(tpath, other)) status("Could not read that memory card.");
-				else {
-					int r = mc_copy(card, saves[sel].first, other);
-					status(r == -1 ? "Not enough free blocks on that card." :
-					       r == -2 ? "That card already has this save." :
-					       mc_save(tpath, other) ? "Save copied." : "Could not write the memory card.");
-				}
-			}
-			transition();
 		}
 	}
 	for (int i = 0; i < 15; i++)

@@ -431,7 +431,6 @@ int  mc_save(const char *path, const uint8_t *card);
 int  mc_list(const uint8_t *card, mc_save_t *out, int max);
 int  mc_free_blocks(const uint8_t *card);
 void mc_delete(uint8_t *card, int first);
-int  mc_copy(const uint8_t *src, int first, uint8_t *dst);   /* 0, -1 full, -2 exists */
 void mc_format(uint8_t *card);
 int  emu_memcard_path(char *out, size_t n);   /* 1 while a game is loaded */
 
