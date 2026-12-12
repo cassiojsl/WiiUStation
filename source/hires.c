@@ -1130,8 +1130,15 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	SDL_RenderSetClipRect(R, NULL);
 	SDL_SetRenderTarget(R, copyTex);
 	SDL_RenderCopy(R, vramTex, &a, &t);
+	/* The copy goes through copyTex: what was just drawn into it is read at once as a texture.  Without waiting for the
+	 * GPU the texture cache can still hold the previous contents, and rows of an older copy (the Vigilante 8 menu's icon)
+	 * show up in this one as stripes. */
+	SDL_RenderFlush(R);
+	GX2DrawDone();
 	SDL_SetRenderTarget(R, vramTex);
 	SDL_RenderCopy(R, copyTex, &t, &b);
+	SDL_RenderFlush(R);
+	GX2DrawDone();                       /* the next copy (or draw) reads what this one wrote */
 	set_clip();
 }
 
