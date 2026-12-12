@@ -1597,9 +1597,13 @@ static void watch_check(void)
 		wlog("hires watch: call %u, differing pixels of 1920:%s", hiresCalls, l);
 		watchFlags = flags;
 	}
-	watchRun = bad[0] > WATCH_BAD ? watchRun + 1 : 0;
+	/* The icon is drawn a little darker in 2x (the brightness above 0x80 is not done), so the selected item always differs.
+	 * A ghost is a second item that differs: only the selected one holds the icon in the core. */
+	int items = 0;
+	for (int i = 2; i < NWATCH; i++) if (bad[i] > 40) items++;
+	watchRun = items >= 2 ? watchRun + 1 : 0;
 	if (watchRun >= WATCH_FRAMES) {
-		wlog("hires watch: the saved background at %d,%d has differed for %d frames (call %u): dumping", WATCH_X, WATCH_Y, watchRun, hiresCalls);
+		wlog("hires watch: %d menu items differ from the core for %d frames (call %u): dumping", items, watchRun, hiresCalls);
 		watchOn = 0; watchRun = 0; watchFlags = ~0u;
 		dump_ask();
 	}
