@@ -1128,7 +1128,10 @@ static void put_image(int x, int y, int w, int h)
  *   1 invalidate the texture cache and wait for the GPU after both steps (the build that fixed it, the default)
  *   2 invalidate, wait once after the second step      3 invalidate only, no wait
  *   4 wait after both steps without invalidating (did NOT fix it)
- *   5 invalidate, and wait for the GPU only when this copy reads what was drawn or copied since the last wait */
+ *   5 invalidate, and wait for the GPU only when this copy reads what was drawn or copied since the last wait
+ *   6 no wait: after each step the GPU's colour buffer cache is flushed as well as the texture cache (a render target's
+ *     writes may still sit in that cache when it is sampled next)
+ *   7 like 6, but only after the second step of the copy */
 static int syncMode = -1;
 static unsigned stCopies, stWaits;
 static double stCopyMs;
@@ -1141,9 +1144,9 @@ static void sync_mode_load(void)
 	if (f) {
 		int v = fgetc(f);
 		fclose(f);
-		if (v >= '0' && v <= '5') syncMode = v - '0';
+		if (v >= '0' && v <= '7') syncMode = v - '0';
 	}
-	wlog("hires: VRAM copy sync mode %d (hires_sync.txt: 0 none, 1 invalidate + wait twice, 2 invalidate + wait once, 3 invalidate only, 4 wait twice, 5 invalidate + wait only when needed)", syncMode);
+	wlog("hires: VRAM copy sync mode %d (hires_sync.txt: 0 none, 1 invalidate + wait twice, 2 invalidate + wait once, 3 invalidate only, 4 wait twice, 5 invalidate + wait only when needed, 6 colour buffer + texture flush, 7 the same after the second step only)", syncMode);
 }
 
 static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
@@ -1159,11 +1162,14 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	SDL_Rect a = { sx * SCALE, sy * SCALE, w * SCALE, h * SCALE }, t = { 0, 0, w * SCALE, h * SCALE };
 	SDL_Rect b = { dx * SCALE, dy * SCALE, w * SCALE, h * SCALE };
 	int inval = syncMode >= 1 && syncMode <= 3, wantWait = 0;
+	GX2InvalidateMode im = GX2_INVALIDATE_MODE_TEXTURE;
+	if (syncMode == 6 || syncMode == 7) im |= GX2_INVALIDATE_MODE_COLOR_BUFFER;
 	if (syncMode == 5) {
 		inval = 1;
 		wantWait = texDirty || (cdX1 > cdX0 && sx < cdX1 && sx + w > cdX0 && sy < cdY1 && sy + h > cdY0);
 	}
 	SDL_RenderSetClipRect(R, NULL);
+	if (syncMode == 6) { SDL_RenderFlush(R); GX2Invalidate(im, NULL, 0xFFFFFFFFu); }
 	if (inval) {
 		SDL_RenderFlush(R);
 		if (wantWait) {
@@ -1172,18 +1178,18 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 			cdX0 = cdY0 = cdX1 = cdY1 = 0;
 			stWaits++;
 		}
-		GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
+		GX2Invalidate(im, NULL, 0xFFFFFFFFu);
 	}
 	SDL_SetRenderTarget(R, copyTex);
 	SDL_RenderCopy(R, vramTex, &a, &t);
 	if (syncMode != 0) SDL_RenderFlush(R);
 	if (syncMode == 1 || syncMode == 4) GX2DrawDone();
-	if (inval) GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
+	if (inval || syncMode == 6) GX2Invalidate(im, NULL, 0xFFFFFFFFu);
 	SDL_SetRenderTarget(R, vramTex);
 	SDL_RenderCopy(R, copyTex, &t, &b);
 	if (syncMode != 0) SDL_RenderFlush(R);
 	if (syncMode == 1 || syncMode == 2 || syncMode == 4) GX2DrawDone();
-	if (inval) GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
+	if (inval || syncMode == 6 || syncMode == 7) GX2Invalidate(im, NULL, 0xFFFFFFFFu);
 	set_clip();
 	if (syncMode == 5) {
 		if (cdX1 <= cdX0) { cdX0 = dx; cdY0 = dy; cdX1 = dx + w; cdY1 = dy + h; }
