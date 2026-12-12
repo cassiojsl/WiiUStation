@@ -1119,9 +1119,12 @@ static void put_image(int x, int y, int w, int h)
 
 /* How a VRAM copy waits for the GPU before the next copy or draw reads what it wrote.  Without any wait the Vigilante 8
  * menu's moving icon left striped copies of itself (rows of older contents were read); waiting twice per copy fixed that
- * but cost frames.  <app>/hires_sync.txt holds a digit to try the cheaper ones without a new build:
- *   0 no wait (the original)            1 wait after both steps       2 wait once, after the second step
- *   3 flush + invalidate the texture cache, no wait        4 invalidate, and wait once at the end */
+ * but cost frames.  What fixed it was invalidating the GPU's texture cache (waiting alone did not).
+ * <app>/hires_sync.txt holds a digit to try the cheaper ones without a new build:
+ *   0 nothing (the original, stripes)
+ *   1 invalidate the texture cache and wait for the GPU after both steps (the build that fixed it, the default)
+ *   2 invalidate, wait once after the second step      3 invalidate only, no wait
+ *   4 wait after both steps without invalidating (did NOT fix it) */
 static int syncMode = -1;
 static unsigned stCopies;
 static double stCopyMs;
@@ -1135,7 +1138,7 @@ static void sync_mode_load(void)
 		fclose(f);
 		if (v >= '0' && v <= '4') syncMode = v - '0';
 	}
-	wlog("hires: VRAM copy sync mode %d (hires_sync.txt: 0 none, 1 wait twice, 2 wait once, 3 invalidate only, 4 invalidate + wait once)", syncMode);
+	wlog("hires: VRAM copy sync mode %d (hires_sync.txt: 0 none, 1 invalidate + wait twice, 2 invalidate + wait once, 3 invalidate only, 4 wait twice)", syncMode);
 }
 
 static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
@@ -1150,7 +1153,7 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	uint64_t c0 = SDL_GetPerformanceCounter();
 	SDL_Rect a = { sx * SCALE, sy * SCALE, w * SCALE, h * SCALE }, t = { 0, 0, w * SCALE, h * SCALE };
 	SDL_Rect b = { dx * SCALE, dy * SCALE, w * SCALE, h * SCALE };
-	int inval = syncMode == 3 || syncMode == 4;
+	int inval = syncMode >= 1 && syncMode <= 3;
 	SDL_RenderSetClipRect(R, NULL);
 	if (inval) {
 		SDL_RenderFlush(R);
@@ -1159,7 +1162,7 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	SDL_SetRenderTarget(R, copyTex);
 	SDL_RenderCopy(R, vramTex, &a, &t);
 	if (syncMode != 0) SDL_RenderFlush(R);
-	if (syncMode == 1) GX2DrawDone();
+	if (syncMode == 1 || syncMode == 4) GX2DrawDone();
 	if (inval) GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
 	SDL_SetRenderTarget(R, vramTex);
 	SDL_RenderCopy(R, copyTex, &t, &b);
