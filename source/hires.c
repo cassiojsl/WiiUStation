@@ -1549,23 +1549,27 @@ static void ring_snapshot(void)         /* oldest first */
 #define WATCH_BAD 150
 #define WATCH_FRAMES 3
 static int watchOn, watchRun;
+/* the rectangles that are compared (the Vigilante 8 menu: the saved background, the icon's work area, the three items) */
+static const struct { const char *name; int x, y; } watchReg[] = {
+	{ "bg", WATCH_X, WATCH_Y }, { "work", 640, 446 }, { "item1", 42, 280 }, { "item2", 42, 320 }, { "item3", 42, 360 } };
+#define NWATCH 5
+static unsigned watchFlags = ~0u;
 
 static void dump_ask(void)
 {
 	if (!dumpStage) { dumpStage = 1; traceLeft = 3; ntrace = 0; traceFrame = 0; }
 }
 
-static void watch_check(void)
+/* pixels of the rectangle where the 2x texture and the core's VRAM differ (of 1920) */
+static int watch_bad(const uint16_t *v, int rx, int ry)
 {
 	static uint32_t px[96 * 80];
-	const uint16_t *v = wiiustation_gpu_vram();
-	if (!watchOn || dumpStage || !v) return;
-	if (region_read(WATCH_X, WATCH_Y, 48, 40, px) != 0) return;
+	if (region_read(rx, ry, 48, 40, px) != 0) return -1;
 	int bad = 0;
 	for (int y = 0; y < 40; y++)
 		for (int x = 0; x < 48; x++) {
 			uint32_t p = px[(y * SCALE) * 96 + x * SCALE];
-			uint16_t c = le16(v[(WATCH_Y + y) * 1024 + WATCH_X + x]);
+			uint16_t c = le16(v[(ry + y) * 1024 + rx + x]);
 			int r = (c & 31) << 3 | (c & 31) >> 2, g = (c >> 5 & 31) << 3 | (c >> 5 & 31) >> 2, b = (c >> 10 & 31) << 3 | (c >> 10 & 31) >> 2;
 			int dr = (int)(p >> 16 & 255) - r, dg = (int)(p >> 8 & 255) - g, db = (int)(p & 255) - b;
 			if (dr < 0) dr = -dr;
@@ -1573,10 +1577,30 @@ static void watch_check(void)
 			if (db < 0) db = -db;
 			if (dr > 24 || dg > 24 || db > 24) bad++;
 		}
-	watchRun = bad > WATCH_BAD ? watchRun + 1 : 0;
+	return bad;
+}
+
+static void watch_check(void)
+{
+	const uint16_t *v = wiiustation_gpu_vram();
+	if (!watchOn || dumpStage || !v) return;
+	int bad[NWATCH];
+	unsigned flags = 0;
+	for (int i = 0; i < NWATCH; i++) {
+		bad[i] = watch_bad(v, watchReg[i].x, watchReg[i].y);
+		if (bad[i] > 40) flags |= 1u << i;
+	}
+	if (flags != watchFlags) {       /* only when the set of differing rectangles changes: which one went first, and at which call */
+		char l[160];
+		int n = 0;
+		for (int i = 0; i < NWATCH; i++) n += snprintf(l + n, sizeof(l) - n, " %s=%d", watchReg[i].name, bad[i]);
+		wlog("hires watch: call %u, differing pixels of 1920:%s", hiresCalls, l);
+		watchFlags = flags;
+	}
+	watchRun = bad[0] > WATCH_BAD ? watchRun + 1 : 0;
 	if (watchRun >= WATCH_FRAMES) {
-		wlog("hires watch: the 2x rectangle at %d,%d differs from the core's VRAM in %d of 1920 pixels for %d frames: dumping", WATCH_X, WATCH_Y, bad, watchRun);
-		watchOn = 0; watchRun = 0;
+		wlog("hires watch: the saved background at %d,%d has differed for %d frames (call %u): dumping", WATCH_X, WATCH_Y, watchRun, hiresCalls);
+		watchOn = 0; watchRun = 0; watchFlags = ~0u;
 		dump_ask();
 	}
 }
@@ -1586,7 +1610,7 @@ void hires_dump_request(void)
 	wlog("hires dump: asked (2x %s, stage %d, watcher %s)", hires_active() ? "on" : "off", dumpStage, watchOn ? "armed" : "off");
 	if (!hires_active()) return;
 	if (!watchOn && !dumpStage) {
-		watchOn = 1; watchRun = 0;
+		watchOn = 1; watchRun = 0; watchFlags = ~0u;
 		wlog("hires watch: armed (press again for a dump now)");
 		return;
 	}
