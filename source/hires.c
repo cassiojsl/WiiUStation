@@ -1117,6 +1117,27 @@ static void put_image(int x, int y, int w, int h)
 	set_clip();
 }
 
+/* How a VRAM copy waits for the GPU before the next copy or draw reads what it wrote.  Without any wait the Vigilante 8
+ * menu's moving icon left striped copies of itself (rows of older contents were read); waiting twice per copy fixed that
+ * but cost frames.  <app>/hires_sync.txt holds a digit to try the cheaper ones without a new build:
+ *   0 no wait (the original)            1 wait after both steps       2 wait once, after the second step
+ *   3 flush + invalidate the texture cache, no wait        4 invalidate, and wait once at the end */
+static int syncMode = -1;
+static unsigned stCopies;
+static double stCopyMs;
+
+static void sync_mode_load(void)
+{
+	syncMode = 1;
+	FILE *f = fopen(WIIU_APP_DIR "/hires_sync.txt", "r");
+	if (f) {
+		int v = fgetc(f);
+		fclose(f);
+		if (v >= '0' && v <= '4') syncMode = v - '0';
+	}
+	wlog("hires: VRAM copy sync mode %d (hires_sync.txt: 0 none, 1 wait twice, 2 wait once, 3 invalidate only, 4 invalidate + wait once)", syncMode);
+}
+
 static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
 	if (sx + w > 1024) w = 1024 - sx;
@@ -1124,26 +1145,30 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	if (sy + h > 512) h = 512 - sy;
 	if (dy + h > 512) h = 512 - dy;
 	if (w <= 0 || h <= 0) return;
+	if (syncMode < 0) sync_mode_load();
 	flush();
+	uint64_t c0 = SDL_GetPerformanceCounter();
 	SDL_Rect a = { sx * SCALE, sy * SCALE, w * SCALE, h * SCALE }, t = { 0, 0, w * SCALE, h * SCALE };
 	SDL_Rect b = { dx * SCALE, dy * SCALE, w * SCALE, h * SCALE };
+	int inval = syncMode == 3 || syncMode == 4;
 	SDL_RenderSetClipRect(R, NULL);
-	/* What was drawn into vramTex / copyTex (polygons, an earlier copy) is read back here as a texture.  Waiting for the
-	 * GPU is not enough for that: its texture cache has to be invalidated too, or rows of the older contents (the
-	 * Vigilante 8 menu's icon, copied a moment before) are read instead and show up as stripes. */
-	SDL_RenderFlush(R);
-	GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
+	if (inval) {
+		SDL_RenderFlush(R);
+		GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
+	}
 	SDL_SetRenderTarget(R, copyTex);
 	SDL_RenderCopy(R, vramTex, &a, &t);
-	SDL_RenderFlush(R);
-	GX2DrawDone();
-	GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
+	if (syncMode != 0) SDL_RenderFlush(R);
+	if (syncMode == 1) GX2DrawDone();
+	if (inval) GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
 	SDL_SetRenderTarget(R, vramTex);
 	SDL_RenderCopy(R, copyTex, &t, &b);
-	SDL_RenderFlush(R);
-	GX2DrawDone();                       /* the next copy (or draw) reads what this one wrote */
-	GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
+	if (syncMode != 0) SDL_RenderFlush(R);
+	if (syncMode == 1 || syncMode == 2 || syncMode == 4) GX2DrawDone();
+	if (inval) GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
 	set_clip();
+	stCopies++;
+	stCopyMs += (double)(SDL_GetPerformanceCounter() - c0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
 }
 
 #ifdef WIIU_DEV
@@ -1446,7 +1471,8 @@ static int draw_prepared(double waitMs)
 	shownH = h;
 
 	static unsigned frames, sDraws, sTexels, sPieces, sMisses, sCalls, sEvicted, sSweeps, sMoves, sDrawnRead;
-	static double sPrep, sWait, sSend, sDraw, sMain, sMax, sSnap;
+	static double sPrep, sWait, sSend, sDraw, sMain, sMax, sSnap, sCopyMs;
+	static unsigned stCopiesSum;
 	double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
 	double ms = waitMs + (double)(SDL_GetPerformanceCounter() - t1) * f;   /* what the main thread spent */
 	sPrep += job.prepMs;
@@ -1457,6 +1483,7 @@ static int draw_prepared(double waitMs)
 	sDraw += (double)(t3 - t2) * f;
 	sMain += ms;
 	if (ms > sMax) sMax = ms;
+	stCopiesSum += stCopies; sCopyMs += stCopyMs; stCopies = 0; stCopyMs = 0;
 	sDraws += stDraws; sTexels += stTexels; sPieces += stPieces; sMisses += stMisses; sCalls += stCalls; sEvicted += stEvicted; sSweeps += stSweeps; sMoves += stMoves; sDrawnRead += stDrawnRead;
 	if (++frames % 600 == 1) {
 		int nf = frames > 600 ? 600 : (int)frames;
@@ -1468,12 +1495,15 @@ static int draw_prepared(double waitMs)
 		     "first pass %.2f ms on %s, %u textured, %u GPU calls, "
 		     "%u texels decoded in %.1f pieces; %d textures in %d atlases, %u put out and %u draws without one, %u times full, "
 		     "%u changed while in use, %u read from VRAM drawn that frame (in 600 frames); "
+		     "%.1f VRAM copies taking %.2f ms per frame (sync mode %d); "
 		     "%d words%s; %d of 512 VRAM pieces followed; shown %d,%d %dx%d at %d,%d in %ux%u",
 		     frames, sMain / nf, sWait / nf, sSnap / nf, sSend / nf, sDraw / nf, sMax, sPrep / nf, threaded ? "core 0" : "the main thread",
 		     sDraws / nf, sCalls / nf, sTexels / nf,
 		     (double)sPieces / nf, live, na, sEvicted, sMisses, sSweeps, sMoves, sDrawnRead,
+		     (double)stCopiesSum / nf, sCopyMs / nf, syncMode,
 		     job.n, job.dropped ? " (dropped some)" : "", nw, sx, sy, pw, ph, px, py, w, h);
-		sPrep = sWait = sSend = sDraw = sMain = sMax = sSnap = 0;
+		sPrep = sWait = sSend = sDraw = sMain = sMax = sSnap = sCopyMs = 0;
+		stCopiesSum = 0;
 		sDraws = sTexels = sPieces = sMisses = sCalls = sEvicted = sSweeps = sMoves = sDrawnRead = 0;
 	}
 	stDraws = stTexels = stPieces = stMisses = stCalls = stEvicted = stSweeps = stMoves = stDrawnRead = 0;
