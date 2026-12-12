@@ -1144,19 +1144,19 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 static int traceLeft, ntrace, traceFrame;
 static struct { char label[64]; uint32_t px[96 * 80]; } trace[TRACE_MAX];
 
-static void trace_snap(const char *label, int x, int y, int w, int h)
+/* the 2x texture's rectangle (x, y, w, h in VRAM pixels, at most 48x40) as w*SCALE x h*SCALE ARGB pixels in out[row * 96 + col] */
+static int region_read(int x, int y, int w, int h, uint32_t *out)
 {
-	if (ntrace >= TRACE_MAX) return;
 	if (w > 48) w = 48;
 	if (h > 40) h = 40;
-	if (x < 0 || y < 0 || x + w > 1024 || y + h > 512 || w <= 0 || h <= 0) return;
+	if (x < 0 || y < 0 || x + w > 1024 || y + h > 512 || w <= 0 || h <= 0) return -1;
 	flush();
 	static SDL_Texture *tt;
 	Uint32 fmt = 0;
 	SDL_QueryTexture(vramTex, &fmt, NULL, NULL, NULL);
 	if (!tt) tt = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, 96, 320);
 	uint32_t *tmp = (uint32_t *)malloc(96 * 320 * 4);
-	if (!tt || !tmp) { free(tmp); return; }
+	if (!tt || !tmp) { free(tmp); return -1; }
 	SDL_Texture *prev = SDL_GetRenderTarget(R);
 	SDL_BlendMode ob;
 	SDL_GetTextureBlendMode(vramTex, &ob);
@@ -1168,16 +1168,26 @@ static void trace_snap(const char *label, int x, int y, int w, int h)
 	SDL_RenderFlush(R);
 	GX2DrawDone();
 	int rc = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ARGB8888, tmp, 96 * 4);
-	memset(trace[ntrace].px, 0, sizeof(trace[ntrace].px));
+	memset(out, 0, 96 * 80 * 4);
 	if (rc == 0)
 		for (int k = 0; k < h * SCALE; k++)
-			memcpy(trace[ntrace].px + k * 96, tmp + (size_t)(4 * k) * 96, (size_t)w * SCALE * 4);
-	snprintf(trace[ntrace].label, sizeof(trace[ntrace].label), "frame %d: %s (%d,%d %dx%d)%s", traceFrame, label, x, y, w, h, rc ? " READ FAILED" : "");
-	ntrace++;
+			memcpy(out + k * 96, tmp + (size_t)(4 * k) * 96, (size_t)w * SCALE * 4);
 	SDL_SetRenderTarget(R, prev);
 	SDL_SetTextureBlendMode(vramTex, ob);
 	set_clip();
 	free(tmp);
+	return rc;
+}
+
+static void trace_snap(const char *label, int x, int y, int w, int h)
+{
+	if (ntrace >= TRACE_MAX) return;
+	if (w > 48) w = 48;
+	if (h > 40) h = 40;
+	int rc = region_read(x, y, w, h, trace[ntrace].px);
+	if (rc == -1 && (x < 0 || y < 0 || x + w > 1024 || y + h > 512 || w <= 0 || h <= 0)) return;
+	snprintf(trace[ntrace].label, sizeof(trace[ntrace].label), "frame %d: %s (%d,%d %dx%d)%s", traceFrame, label, x, y, w, h, rc ? " READ FAILED" : "");
+	ntrace++;
 }
 #endif
 
@@ -1530,10 +1540,58 @@ static void ring_snapshot(void)         /* oldest first */
 	dumpBlobLen = total;
 }
 
+/* The watcher: the first press of the hotkey arms it, and it compares, after every frame drawn, the 48x40 rectangle at
+ * (696,141) of the 2x texture (the Vigilante 8 menu's saved "clean background" of the animated icon) with the core's VRAM.
+ * When more than WATCH_BAD pixels differ for WATCH_FRAMES frames in a row it asks for the dump by itself, so the
+ * commands that dirtied the rectangle are still in the ring.  A second press while it is armed asks for the dump now. */
+#define WATCH_X 696
+#define WATCH_Y 141
+#define WATCH_BAD 150
+#define WATCH_FRAMES 3
+static int watchOn, watchRun;
+
+static void dump_ask(void)
+{
+	if (!dumpStage) { dumpStage = 1; traceLeft = 3; ntrace = 0; traceFrame = 0; }
+}
+
+static void watch_check(void)
+{
+	static uint32_t px[96 * 80];
+	const uint16_t *v = wiiustation_gpu_vram();
+	if (!watchOn || dumpStage || !v) return;
+	if (region_read(WATCH_X, WATCH_Y, 48, 40, px) != 0) return;
+	int bad = 0;
+	for (int y = 0; y < 40; y++)
+		for (int x = 0; x < 48; x++) {
+			uint32_t p = px[(y * SCALE) * 96 + x * SCALE];
+			uint16_t c = le16(v[(WATCH_Y + y) * 1024 + WATCH_X + x]);
+			int r = (c & 31) << 3 | (c & 31) >> 2, g = (c >> 5 & 31) << 3 | (c >> 5 & 31) >> 2, b = (c >> 10 & 31) << 3 | (c >> 10 & 31) >> 2;
+			int dr = (int)(p >> 16 & 255) - r, dg = (int)(p >> 8 & 255) - g, db = (int)(p & 255) - b;
+			if (dr < 0) dr = -dr;
+			if (dg < 0) dg = -dg;
+			if (db < 0) db = -db;
+			if (dr > 24 || dg > 24 || db > 24) bad++;
+		}
+	watchRun = bad > WATCH_BAD ? watchRun + 1 : 0;
+	if (watchRun >= WATCH_FRAMES) {
+		wlog("hires watch: the 2x rectangle at %d,%d differs from the core's VRAM in %d of 1920 pixels for %d frames: dumping", WATCH_X, WATCH_Y, bad, watchRun);
+		watchOn = 0; watchRun = 0;
+		dump_ask();
+	}
+}
+
 void hires_dump_request(void)
 {
-	wlog("hires dump: asked (2x %s, stage %d)", hires_active() ? "on" : "off", dumpStage);
-	if (hires_active() && !dumpStage) { dumpStage = 1; traceLeft = 3; ntrace = 0; traceFrame = 0; }
+	wlog("hires dump: asked (2x %s, stage %d, watcher %s)", hires_active() ? "on" : "off", dumpStage, watchOn ? "armed" : "off");
+	if (!hires_active()) return;
+	if (!watchOn && !dumpStage) {
+		watchOn = 1; watchRun = 0;
+		wlog("hires watch: armed (press again for a dump now)");
+		return;
+	}
+	watchOn = 0; watchRun = 0;
+	dump_ask();
 }
 
 static void dump_save(SDL_Surface *s, const char *name)
@@ -1728,6 +1786,7 @@ int hires_frame(void *renderer, unsigned w, unsigned h, void **tex, int *tw, int
 	int shown = prepared ? draw_prepared(waitMs) : -1;
 #ifdef WIIU_DEV
 	if (dumpStage) wlog("hires dump: drawn (shown %d)", shown);
+	if (watchOn && shown >= 0) watch_check();
 #endif
 #ifdef WIIU_DEV
 	if (dumpStage == 2) {       /* the 2x texture now holds the frame the core's VRAM copy was taken at */
