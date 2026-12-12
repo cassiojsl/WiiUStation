@@ -1128,17 +1128,21 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	SDL_Rect a = { sx * SCALE, sy * SCALE, w * SCALE, h * SCALE }, t = { 0, 0, w * SCALE, h * SCALE };
 	SDL_Rect b = { dx * SCALE, dy * SCALE, w * SCALE, h * SCALE };
 	SDL_RenderSetClipRect(R, NULL);
+	/* What was drawn into vramTex / copyTex (polygons, an earlier copy) is read back here as a texture.  Waiting for the
+	 * GPU is not enough for that: its texture cache has to be invalidated too, or rows of the older contents (the
+	 * Vigilante 8 menu's icon, copied a moment before) are read instead and show up as stripes. */
+	SDL_RenderFlush(R);
+	GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
 	SDL_SetRenderTarget(R, copyTex);
 	SDL_RenderCopy(R, vramTex, &a, &t);
-	/* The copy goes through copyTex: what was just drawn into it is read at once as a texture.  Without waiting for the
-	 * GPU the texture cache can still hold the previous contents, and rows of an older copy (the Vigilante 8 menu's icon)
-	 * show up in this one as stripes. */
 	SDL_RenderFlush(R);
 	GX2DrawDone();
+	GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
 	SDL_SetRenderTarget(R, vramTex);
 	SDL_RenderCopy(R, copyTex, &t, &b);
 	SDL_RenderFlush(R);
 	GX2DrawDone();                       /* the next copy (or draw) reads what this one wrote */
+	GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, NULL, 0xFFFFFFFFu);
 	set_clip();
 }
 
