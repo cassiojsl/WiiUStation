@@ -1135,6 +1135,52 @@ static void vram_copy(int sx, int sy, int dx, int dy, int w, int h)
 	set_clip();
 }
 
+#ifdef WIIU_DEV
+/* ---- Dev build: a trace of what the 2x texture holds, step by step.  hires_dump_request() arms it for the next two
+ * frames drawn; at every VRAM copy the source rectangle (before) and the destination rectangle (after) are read back
+ * from the 2x texture, and at the end of the frame the two rectangles of the Vigilante 8 menu's animated icon.
+ * dump_write() puts them on one sheet (<n>-trace.bmp, 96x80 each, 8 a row) and lists them in <n>-trace.txt. */
+#define TRACE_MAX 40
+static int traceLeft, ntrace, traceFrame;
+static struct { char label[64]; uint32_t px[96 * 80]; } trace[TRACE_MAX];
+
+static void trace_snap(const char *label, int x, int y, int w, int h)
+{
+	if (ntrace >= TRACE_MAX) return;
+	if (w > 48) w = 48;
+	if (h > 40) h = 40;
+	if (x < 0 || y < 0 || x + w > 1024 || y + h > 512 || w <= 0 || h <= 0) return;
+	flush();
+	static SDL_Texture *tt;
+	Uint32 fmt = 0;
+	SDL_QueryTexture(vramTex, &fmt, NULL, NULL, NULL);
+	if (!tt) tt = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, 96, 320);
+	uint32_t *tmp = (uint32_t *)malloc(96 * 320 * 4);
+	if (!tt || !tmp) { free(tmp); return; }
+	SDL_Texture *prev = SDL_GetRenderTarget(R);
+	SDL_BlendMode ob;
+	SDL_GetTextureBlendMode(vramTex, &ob);
+	SDL_SetTextureBlendMode(vramTex, SDL_BLENDMODE_NONE);
+	SDL_RenderSetClipRect(R, NULL);
+	SDL_SetRenderTarget(R, tt);
+	SDL_Rect src = { x * SCALE, y * SCALE, w * SCALE, h * SCALE }, dst = { 0, 0, w * SCALE, h * SCALE };
+	SDL_RenderCopy(R, vramTex, &src, &dst);
+	SDL_RenderFlush(R);
+	GX2DrawDone();
+	int rc = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ARGB8888, tmp, 96 * 4);
+	memset(trace[ntrace].px, 0, sizeof(trace[ntrace].px));
+	if (rc == 0)
+		for (int k = 0; k < h * SCALE; k++)
+			memcpy(trace[ntrace].px + k * 96, tmp + (size_t)(4 * k) * 96, (size_t)w * SCALE * 4);
+	snprintf(trace[ntrace].label, sizeof(trace[ntrace].label), "frame %d: %s (%d,%d %dx%d)%s", traceFrame, label, x, y, w, h, rc ? " READ FAILED" : "");
+	ntrace++;
+	SDL_SetRenderTarget(R, prev);
+	SDL_SetTextureBlendMode(vramTex, ob);
+	set_clip();
+	free(tmp);
+}
+#endif
+
 /* one pass over the frame's commands */
 static void replay(void)
 {
@@ -1201,7 +1247,20 @@ static void replay(void)
 			int cw = (int)(((sz & 0xffff) - 1) & 0x3ff) + 1, ch = (int)(((sz >> 16) - 1) & 0x1ff) + 1;
 			int sx = s0 & 0x3ff, sy = (s0 >> 16) & 0x1ff, dx = d0 & 0x3ff, dy = (d0 >> 16) & 0x1ff;
 			if (pass == 0) shadow_copy(sx, sy, dx, dy, cw, ch);
-			else vram_copy(sx, sy, dx, dy, cw, ch);
+			else {
+#ifdef WIIU_DEV
+				int tr = traceLeft > 0 && cw * ch >= 64;
+				if (tr) trace_snap("before copy, source", sx, sy, cw, ch);
+#endif
+				vram_copy(sx, sy, dx, dy, cw, ch);
+#ifdef WIIU_DEV
+				if (tr) {
+					char l[48];
+					snprintf(l, sizeof(l), "after copy %d,%d->%d,%d %dx%d, destination", sx, sy, dx, dy, cw, ch);
+					trace_snap(l, dx, dy, cw, ch);
+				}
+#endif
+			}
 		} else if (cmd == 0xa0) {
 			if (i + 3 > rn) break;
 			uint32_t p = le32(rc[i + 1]), sz = le32(rc[i + 2]);
@@ -1221,6 +1280,15 @@ static void replay(void)
 		i += n;
 	}
 	if (pass == 1) flush();
+#ifdef WIIU_DEV
+	if (pass == 1 && traceLeft > 0) {
+		trace_snap("end of frame, icon work area", 640, 446, 48, 40);
+		trace_snap("end of frame, clean background", 696, 141, 48, 40);
+		trace_snap("end of frame, first menu item", 42, 280, 48, 40);
+		traceLeft--;
+		traceFrame++;
+	}
+#endif
 }
 
 /* ---- the first pass on its own thread (CPU core 0) ---- */
@@ -1465,7 +1533,7 @@ static void ring_snapshot(void)         /* oldest first */
 void hires_dump_request(void)
 {
 	wlog("hires dump: asked (2x %s, stage %d)", hires_active() ? "on" : "off", dumpStage);
-	if (hires_active() && !dumpStage) dumpStage = 1;
+	if (hires_active() && !dumpStage) { dumpStage = 1; traceLeft = 3; ntrace = 0; traceFrame = 0; }
 }
 
 static void dump_save(SDL_Surface *s, const char *name)
@@ -1613,6 +1681,28 @@ static void dump_write(void)
 		fprintf(f, "settings: hires_fast=%d frameskip=%d dithering=%d gpu_thread=%d\n", cfg.hires_fast, cfg.frameskip, cfg.dithering, cfg.gpu_thread);
 		fclose(f);
 	}
+	if (ntrace) {
+		const int cols = 8, rows = (ntrace + cols - 1) / cols;
+		uint32_t *sh = (uint32_t *)calloc((size_t)cols * 96 * rows * 80, 4);
+		snprintf(path, sizeof(path), WIIU_APP_DIR "/dumps/%03d-trace.txt", dumpNo);
+		FILE *tf = fopen(path, "w");
+		if (sh) {
+			for (int n = 0; n < ntrace; n++) {
+				int cx = (n % cols) * 96, cy = (n / cols) * 80;
+				for (int y = 0; y < 80; y++)
+					memcpy(sh + (size_t)(cy + y) * cols * 96 + cx, trace[n].px + y * 96, 96 * 4);
+				if (tf) fprintf(tf, "%d (column %d, row %d): %s\n", n, n % cols, n / cols, trace[n].label);
+			}
+			for (size_t i = 0; i < (size_t)cols * 96 * rows * 80; i++) sh[i] |= 0xFF000000u;
+			SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(sh, cols * 96, rows * 80, 32, cols * 96 * 4, SDL_PIXELFORMAT_ARGB8888);
+			if (s) { dump_save(s, "trace.bmp"); SDL_FreeSurface(s); }
+			free(sh);
+		}
+		if (tf) fclose(tf);
+		wlog("hires dump %03d: trace of %d steps written", dumpNo, ntrace);
+		ntrace = 0;
+	}
+	traceLeft = 0;
 	wlog("hires dump %03d written to " WIIU_APP_DIR "/dumps", dumpNo);
 	dumpNo++;
 }
