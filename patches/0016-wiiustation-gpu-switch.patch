@@ -11,9 +11,9 @@ index 2fee12cc..807fc372 100644
 +RENDERER_FUNCS := do_cmd_list init finish sync_ecmds update_caches flush_queues set_interlace set_config notify_screen_change
 +CFLAGS += -DGPU_PEOPS -DGPU_UNAI -DUSE_GPULIB=1 -DGPU_UNAI_NO_OLD
 +OBJS += plugins/dfxvideo/gpulib_if.o plugins/gpu_unai/gpulib_if.o plugins/gpulib/renderer_switch.o
-+plugins/dfxvideo/gpulib_if.o: CFLAGS += -fno-strict-aliasing $(foreach f,$(RENDERER_FUNCS),-Drenderer_$(f)=peops_renderer_$(f))
-+plugins/gpu_unai/gpulib_if.o: CFLAGS += -DREARMED -DUSE_GPULIB=1 -O3 $(foreach f,$(RENDERER_FUNCS),-Drenderer_$(f)=unai_renderer_$(f))
-+plugins/gpu_unai/gpulib_if.o: plugins/gpu_unai/*.h
++$(OBJDIR)/plugins/dfxvideo/gpulib_if.o: CFLAGS += -fno-strict-aliasing $(foreach f,$(RENDERER_FUNCS),-Drenderer_$(f)=peops_renderer_$(f))
++$(OBJDIR)/plugins/gpu_unai/gpulib_if.o: CFLAGS += -DREARMED -DUSE_GPULIB=1 -O3 $(foreach f,$(RENDERER_FUNCS),-Drenderer_$(f)=unai_renderer_$(f))
++$(OBJDIR)/plugins/gpu_unai/gpulib_if.o: plugins/gpu_unai/*.h
 +endif
 +
  ifeq "$(BUILTIN_GPU)" "unai"

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- The PCSX-ReARMed core is updated to its 14 December 2026 state: CD-ROM fixes (a seek that could get
+  stuck, reset/init), a Lightrec fix, save states no longer skip a memory block at address 0, cheat
+  code types from DuckStation, and PBP images read more accurately.
+
 ## v1.0.8
 
 ### Added
