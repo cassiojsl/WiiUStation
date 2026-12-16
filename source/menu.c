@@ -2610,11 +2610,11 @@ static void settings(void)
 		"Waits for the screen to refresh before showing a frame, so the picture never tears.",
 		"Turns the game's sound on or off.",
 		"The shape and size of the picture: 4:3, stretch or whole multiples.",
-		"Enlarges the picture from its centre, to hide the black bars of some games. Use Move the picture to centre what you want. Only with no border or the Solid frame.",
-		"Stretches or squeezes the picture sideways. 100% is the normal shape. Only with no border or the Solid frame.",
-		"Stretches or squeezes the picture up and down. 100% is the normal shape. Only with no border or the Solid frame.",
-		"Moves the picture to the left or right. Only with no border or the Solid frame.",
-		"Moves the picture up or down. Only with no border or the Solid frame.",
+		"Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.",
+		"Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.",
+		"Stretches or squeezes the picture up and down. 100% is the normal shape. The border does not change.",
+		"Moves the picture to the left or right. The border stays where it is.",
+		"Moves the picture up or down. The border stays where it is.",
 		"Smooth softens the pixels, Pixel keeps them square, Sharp smooth is a mix.",
 		"What fills the sides of the screen: a blurred copy of the game, a frame or your own image.",
 		"Colour of the background behind the picture (Solid frame).",
@@ -2667,7 +2667,7 @@ static void settings(void)
 			if (i == S_SRC && !usbfs_mounted()) continue;
 			if (i == S_GAMES && src_effective() == 1) continue;
 			if ((i == S_BGCOLOR || i == S_BGGRAD) && cfg.bezel != BEZEL_SHADOW) continue;   /* only for Solid frame */
-			if ((i == S_ZOOM || i == S_STRW || i == S_STRH || i == S_POSX || i == S_POSY) && (cfg.aspect == WIIU_ASPECT_STRETCH || (cfg.bezel != BEZEL_OFF && cfg.bezel != BEZEL_SHADOW))) continue;   /* a bezel image has its own window */
+			if ((i == S_ZOOM || i == S_STRW || i == S_STRH || i == S_POSX || i == S_POSY) && cfg.aspect == WIIU_ASPECT_STRETCH) continue;   /* stretch fills the screen */
 			if (i == S_FFWD || i == S_FFSPEED) continue;   /* fast forward was removed */
 			if (i == S_GAMESUSB && src_effective() == 0) continue;
 			if (i == S_GAMESUSB2 && (src_effective() == 0 || !usbfs_drive_mounted(1))) continue;   /* only with a second drive there */
@@ -2965,7 +2965,7 @@ static void settings(void)
 		}
 		case S_STRW:  cfg.stretch_w += dir; if (cfg.stretch_w < 50) cfg.stretch_w = 50; if (cfg.stretch_w > 200) cfg.stretch_w = 200; break;
 		case S_STRH:  cfg.stretch_h += dir; if (cfg.stretch_h < 50) cfg.stretch_h = 50; if (cfg.stretch_h > 200) cfg.stretch_h = 200; break;
-		case S_ZOOM:  cfg.zoom += dir; if (cfg.zoom < 100) cfg.zoom = 100; if (cfg.zoom > 200) cfg.zoom = 200; break;
+		case S_ZOOM:  cfg.zoom += dir; if (cfg.zoom < 50) cfg.zoom = 50; if (cfg.zoom > 200) cfg.zoom = 200; break;
 		case S_POSX:  cfg.pos_x += dir; if (cfg.pos_x < -40) cfg.pos_x = -40; if (cfg.pos_x > 40) cfg.pos_x = 40; break;
 		case S_POSY:  cfg.pos_y += dir; if (cfg.pos_y < -40) cfg.pos_y = -40; if (cfg.pos_y > 40) cfg.pos_y = 40; break;
 		case S_FILTER: cfg.filter = (cfg.filter + 3 + dir) % 3; break;

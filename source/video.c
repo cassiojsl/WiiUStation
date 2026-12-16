@@ -943,10 +943,15 @@ void video_draw_game(int dim)
 	 * on both axes for the zoom, one axis at a time for the stretch) and shifted (1 unit
 	 * of X / Y = 4 px of the 1280x720 screen), then clipped to the screen: the part
 	 * that falls outside is cut from the source, so every effect below still sees
-	 * a picture that fits the screen. Only where nothing is fixed around it: a
-	 * bezel image has its own window, and widescreen / stretch fill the screen. */
-	if (!wideOn && cfg.aspect != WIIU_ASPECT_STRETCH && (bz == BEZEL_OFF || bz == BEZEL_SHADOW) &&
+	 * a picture that fits the screen. Widescreen and stretch fill the screen: no
+	 * adjustment there. A bezel image does not move or stretch; it only grows with
+	 * the zoom (from the centre of its window), so the picture keeps filling the
+	 * window. With a zoom below 100% the bezel keeps its size. */
+	const SDL_Rect base = dst;               /* the picture's box before the adjustments */
+	float bezK = 1.0f;                       /* how much the bezel image grows */
+	if (!wideOn && cfg.aspect != WIIU_ASPECT_STRETCH &&
 	    (cfg.zoom != 100 || cfg.stretch_w != 100 || cfg.stretch_h != 100 || cfg.pos_x || cfg.pos_y)) {
+		if (cfg.zoom > 100) bezK = cfg.zoom / 100.0f;
 		float nw = dst.w * cfg.zoom / 100.0f * cfg.stretch_w / 100.0f, nh = dst.h * cfg.zoom / 100.0f * cfg.stretch_h / 100.0f;
 		float x0 = dst.x + dst.w / 2.0f + cfg.pos_x * 4 - nw / 2, y0 = dst.y + dst.h / 2.0f + cfg.pos_y * 4 - nh / 2;
 		float cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
@@ -1075,13 +1080,19 @@ void video_draw_game(int dim)
 		else SDL_SetRenderDrawColor(renderer, 255, 60, 60, 255);
 		SDL_RenderFillRects(renderer, hl, 4);
 	}
+	/* the bezel image, grown from the centre of the picture's box by the zoom */
+	const float bcx = base.x + base.w / 2.0f, bcy = base.y + base.h / 2.0f;
+	const SDL_Rect bezR = { (int)(bcx - bcx * bezK + 0.5f), (int)(bcy - bcy * bezK + 0.5f),
+	                        (int)(1280 * bezK + 0.5f), (int)(720 * bezK + 0.5f) };
 	if (gbTex) {
-		SDL_RenderCopy(renderer, gbTex, NULL, NULL);
+		SDL_RenderCopy(renderer, gbTex, NULL, bezK == 1.0f ? NULL : &bezR);
 	} else if (bz == BEZEL_CUSTOM) {
 		SDL_Texture *b = custom_bezel();
-		if (b) SDL_RenderCopy(renderer, b, NULL, NULL);
+		if (b) SDL_RenderCopy(renderer, b, NULL, bezK == 1.0f ? NULL : &bezR);
 	} else if (bz >= BEZEL_TV && bz != BEZEL_SHADOW && bz != BEZEL_GAME) {
-		draw_builtin_bezel(bz, &dst);
+		const SDL_Rect hole = { (int)(bcx - base.w * bezK / 2 + 0.5f), (int)(bcy - base.h * bezK / 2 + 0.5f),
+		                        (int)(base.w * bezK + 0.5f), (int)(base.h * bezK + 0.5f) };
+		draw_builtin_bezel(bz, &hole);
 	}
 	if (dim) {
 		SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);

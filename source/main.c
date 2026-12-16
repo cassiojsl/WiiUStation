@@ -122,7 +122,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "cheat_warned", &cfg.cheat_warned, 0, 1 },
 	{ "usb2_use",   &cfg.usb2_use,   0, 1 },
 	{ "aspect",     &cfg.aspect,     0, 2 },
-	{ "zoom",       &cfg.zoom,       100, 200 },
+	{ "zoom",       &cfg.zoom,       50, 200 },
 	{ "stretch_w",  &cfg.stretch_w,  50, 200 },
 	{ "stretch_h",  &cfg.stretch_h,  50, 200 },
 	{ "pos_x",      &cfg.pos_x,      -40, 40 },

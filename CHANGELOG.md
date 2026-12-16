@@ -5,10 +5,9 @@
 ### Changed
 - **Auto zoom is gone: Picture now has manual zoom, stretch and position.** The automatic measuring
   of the black bars could cut titles drawn inside them (RE3 "Uptown") or lock on the wrong picture.
-  Now **Zoom** (100% to 200%, from the centre), **Picture width** and **Picture height** (50% to
+  Now **Zoom** (50% to 200%, from the centre), **Picture width** and **Picture height** (50% to
   200%) and **Move the picture** (left / right, up / down, steps of 4 px) are set by you, seen live
-  over the game, and saved per game; Y puts the selected one back to normal. They work with no border or the Solid frame; a bezel image has
-  its own window. Games that used Auto zoom go back to 4:3: set the zoom once.
+  over the game, and saved per game; Y puts the selected one back to normal. A bezel image never moves or stretches; it only grows with a zoom above 100% (below 100% it keeps its size and the picture gets smaller inside it). Games that used Auto zoom go back to 4:3: set the zoom once.
 
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
