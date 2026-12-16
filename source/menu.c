@@ -539,6 +539,15 @@ static void draw_background(void)
 /* ------------------------------------------------------------------------ */
 static uint32_t repeatMask;
 static uint32_t repeatAt;
+static uint32_t repeatSince;         /* when the held direction was first pressed */
+
+/* the step of a numeric option: 1, and bigger the longer left / right is held (1 s: 4, 2.5 s: 10) */
+static int hold_step(void)
+{
+	if (!repeatMask) return 1;
+	uint32_t t = SDL_GetTicks() - repeatSince;
+	return t < 1000 ? 1 : t < 2500 ? 4 : 10;
+}
 
 static uint32_t poll_buttons(void)
 {
@@ -553,6 +562,7 @@ static uint32_t poll_buttons(void)
 	if (pressed & rep) {
 		repeatMask = pressed & rep;
 		repeatAt = now + 350;
+		repeatSince = now;
 	} else if ((held & repeatMask) && now >= repeatAt) {
 		pressed |= held & repeatMask;
 		repeatAt = now + 70;
@@ -2564,6 +2574,16 @@ static int softcore_notice(void);
 static int gamesChecked;
 static void text_screen(const char *title, const char *src, const char *emptyMsg);
 
+/* keeps "Move the picture" inside what the zoom and the stretch allow */
+static void pos_fit(void)
+{
+	int lx = video_pos_limit(0), ly = video_pos_limit(1);
+	if (cfg.pos_x < -lx) cfg.pos_x = -lx;
+	if (cfg.pos_x > lx) cfg.pos_x = lx;
+	if (cfg.pos_y < -ly) cfg.pos_y = -ly;
+	if (cfg.pos_y > ly) cfg.pos_y = ly;
+}
+
 static void settings(void)
 {
 	if (usbfs_count() < 2) usbfs_mount();      /* a drive connected after the start */
@@ -2667,7 +2687,7 @@ static void settings(void)
 			if (i == S_SRC && !usbfs_mounted()) continue;
 			if (i == S_GAMES && src_effective() == 1) continue;
 			if ((i == S_BGCOLOR || i == S_BGGRAD) && cfg.bezel != BEZEL_SHADOW) continue;   /* only for Solid frame */
-			if ((i == S_ZOOM || i == S_STRW || i == S_STRH || i == S_POSX || i == S_POSY) && cfg.aspect == WIIU_ASPECT_STRETCH) continue;   /* stretch fills the screen */
+			if ((i == S_ZOOM || i == S_STRW || i == S_STRH || i == S_POSX || i == S_POSY) && (!loaded || cfg.aspect == WIIU_ASPECT_STRETCH)) continue;   /* only in a game (there is a picture to see); stretch fills the screen */
 			if (i == S_FFWD || i == S_FFSPEED) continue;   /* fast forward was removed */
 			if (i == S_GAMESUSB && src_effective() == 0) continue;
 			if (i == S_GAMESUSB2 && (src_effective() == 0 || !usbfs_drive_mounted(1))) continue;   /* only with a second drive there */
@@ -2848,6 +2868,7 @@ static void settings(void)
 			else if (cur == S_STRH) cfg.stretch_h = 100;
 			else if (cur == S_POSX) cfg.pos_x = 0;
 			else cfg.pos_y = 0;
+			pos_fit();
 		}
 		if (b & (WIIU_BTN_RIGHT | WIIU_BTN_A)) dir = 1;
 		if (b & WIIU_BTN_LEFT) dir = -1;
@@ -2963,11 +2984,11 @@ static void settings(void)
 			cfg.aspect = ord[(k + 3 + dir) % 3];
 			break;
 		}
-		case S_STRW:  cfg.stretch_w += dir; if (cfg.stretch_w < 50) cfg.stretch_w = 50; if (cfg.stretch_w > 200) cfg.stretch_w = 200; break;
-		case S_STRH:  cfg.stretch_h += dir; if (cfg.stretch_h < 50) cfg.stretch_h = 50; if (cfg.stretch_h > 200) cfg.stretch_h = 200; break;
-		case S_ZOOM:  cfg.zoom += dir; if (cfg.zoom < 50) cfg.zoom = 50; if (cfg.zoom > 200) cfg.zoom = 200; break;
-		case S_POSX:  cfg.pos_x += dir; if (cfg.pos_x < -40) cfg.pos_x = -40; if (cfg.pos_x > 40) cfg.pos_x = 40; break;
-		case S_POSY:  cfg.pos_y += dir; if (cfg.pos_y < -40) cfg.pos_y = -40; if (cfg.pos_y > 40) cfg.pos_y = 40; break;
+		case S_STRW:  cfg.stretch_w += dir * hold_step(); if (cfg.stretch_w < 50) cfg.stretch_w = 50; if (cfg.stretch_w > 200) cfg.stretch_w = 200; pos_fit(); break;
+		case S_STRH:  cfg.stretch_h += dir * hold_step(); if (cfg.stretch_h < 50) cfg.stretch_h = 50; if (cfg.stretch_h > 200) cfg.stretch_h = 200; pos_fit(); break;
+		case S_ZOOM:  cfg.zoom += dir * hold_step(); if (cfg.zoom < 50) cfg.zoom = 50; if (cfg.zoom > 200) cfg.zoom = 200; pos_fit(); break;
+		case S_POSX:  cfg.pos_x += dir * hold_step(); pos_fit(); break;
+		case S_POSY:  cfg.pos_y += dir * hold_step(); pos_fit(); break;
 		case S_FILTER: cfg.filter = (cfg.filter + 3 + dir) % 3; break;
 		case S_FX:     cfg.fx = (cfg.fx + FX_COUNT + dir) % FX_COUNT; break;
 		case S_DRC:

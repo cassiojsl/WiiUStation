@@ -180,6 +180,7 @@ void video_set_fps(int fps, int target);  /* shown when Show FPS is on */
 void video_set_game_id(const char *id);
 /* screen point (1280x720) -> game frame, -32767..32767; 0 when outside the picture */
 int  video_screen_to_game(int sx, int sy, int *gx, int *gy);
+int  video_pos_limit(int vertical);      /* how far "Move the picture" may go now (4 px units), 0 = left/right, 1 = up/down */
 void video_set_widescreen(int on);
 void video_set_crosshair(int on, int gx, int gy);   /* game coords -32767..32767 */
 void video_set_crosshair2(int on, int gx, int gy);  /* player 2's gun */

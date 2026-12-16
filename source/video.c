@@ -919,6 +919,24 @@ int video_screen_to_game(int sx, int sy, int *gx, int *gy)
 	return 1;
 }
 
+/* how far the picture may be moved (units of 4 px): as far as the zoom allows and no
+ * further. A picture bigger than the screen can move by what it has over (so the screen
+ * is always covered, no gap shows); a smaller one by the free space (so it stays
+ * whole on the screen). At exactly the screen's size there is nothing to move. */
+static int pos_limit(float size, float screen)
+{
+	float d = (size > screen ? size - screen : screen - size) / 2;
+	return (int)(d / 4);
+}
+
+int video_pos_limit(int vertical)
+{
+	SDL_Rect src = { 0, 0, frameW > 0 ? frameW : 320, frameH > 0 ? frameH : 240 }, dst;
+	compute_dest(&dst, &src);
+	return vertical ? pos_limit(dst.h * cfg.zoom / 100.0f * cfg.stretch_h / 100.0f, 720)
+	                : pos_limit(dst.w * cfg.zoom / 100.0f * cfg.stretch_w / 100.0f, 1280);
+}
+
 void video_draw_game(int dim)
 {
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -943,17 +961,21 @@ void video_draw_game(int dim)
 	 * on both axes for the zoom, one axis at a time for the stretch) and shifted (1 unit
 	 * of X / Y = 4 px of the 1280x720 screen), then clipped to the screen: the part
 	 * that falls outside is cut from the source, so every effect below still sees
-	 * a picture that fits the screen. Widescreen and stretch fill the screen: no
-	 * adjustment there. A bezel image does not move or stretch; it only grows with
+	 * a picture that fits the screen. Stretch fills the screen: no adjustment there.
+	 * A bezel image does not move or stretch; it only grows with
 	 * the zoom (from the centre of its window), so the picture keeps filling the
 	 * window. With a zoom below 100% the bezel keeps its size. */
 	const SDL_Rect base = dst;               /* the picture's box before the adjustments */
 	float bezK = 1.0f;                       /* how much the bezel image grows */
-	if (!wideOn && cfg.aspect != WIIU_ASPECT_STRETCH &&
+	if (cfg.aspect != WIIU_ASPECT_STRETCH &&
 	    (cfg.zoom != 100 || cfg.stretch_w != 100 || cfg.stretch_h != 100 || cfg.pos_x || cfg.pos_y)) {
 		if (cfg.zoom > 100) bezK = cfg.zoom / 100.0f;
 		float nw = dst.w * cfg.zoom / 100.0f * cfg.stretch_w / 100.0f, nh = dst.h * cfg.zoom / 100.0f * cfg.stretch_h / 100.0f;
-		float x0 = dst.x + dst.w / 2.0f + cfg.pos_x * 4 - nw / 2, y0 = dst.y + dst.h / 2.0f + cfg.pos_y * 4 - nh / 2;
+		/* the shift is kept inside what the zoom allows (the menu does the same when it is changed) */
+		int lx = pos_limit(nw, 1280), ly = pos_limit(nh, 720);
+		int ux = cfg.pos_x < -lx ? -lx : cfg.pos_x > lx ? lx : cfg.pos_x;
+		int uy = cfg.pos_y < -ly ? -ly : cfg.pos_y > ly ? ly : cfg.pos_y;
+		float x0 = dst.x + dst.w / 2.0f + ux * 4 - nw / 2, y0 = dst.y + dst.h / 2.0f + uy * 4 - nh / 2;
 		float cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
 		float cx1 = x0 + nw > 1280 ? 1280 : x0 + nw, cy1 = y0 + nh > 720 ? 720 : y0 + nh;
 		if (cx1 - cx0 >= 16 && cy1 - cy0 >= 16) {          /* something is left on the screen */
