@@ -35,7 +35,7 @@ int wiiu_mkdirs(const char *path);
 
 /* ---- settings ---- */
 /* ZOOM: 4:3 with the black borders the game itself draws cropped away */
-enum { WIIU_ASPECT_4_3 = 0, WIIU_ASPECT_STRETCH, WIIU_ASPECT_INTEGER };
+enum { WIIU_ASPECT_4_3 = 0, WIIU_ASPECT_STRETCH, WIIU_ASPECT_INTEGER, WIIU_ASPECT_ZOOM };   /* ZOOM: 4:3 with the zoom locked at 110% */
 /* values are stored in settings.cfg: keep the first three as they were */
 enum { BEZEL_OFF = 0, BEZEL_AMBIENT, BEZEL_CUSTOM,
        BEZEL_TV, BEZEL_GREY, BEZEL_CARBON, BEZEL_SYNTHWAVE, BEZEL_WOOD,

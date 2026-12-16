@@ -835,8 +835,8 @@ static void draw_glow(const SDL_Rect *src, const SDL_Rect *dst)
 	SDL_SetTextureBlendMode(glowTex, SDL_BLENDMODE_ADD);
 	SDL_SetTextureAlphaMod(glowTex, 255);
 	SDL_SetTextureColorMod(glowTex, 52, 52, 52);
-	SDL_Rect big = { dst->x - dst->w / 40, dst->y - dst->h / 40, dst->w + dst->w / 20, dst->h + dst->h / 20 };
-	SDL_RenderCopy(renderer, glowTex, &small, &big);
+	/* only over the picture: the blurred copy used to spill 2.5% past its edges, onto the border */
+	SDL_RenderCopy(renderer, glowTex, &small, dst);
 }
 
 /* LCD grid: a thin dark line between the game's pixels */

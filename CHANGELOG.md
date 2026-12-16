@@ -3,14 +3,20 @@
 ## Unreleased
 
 ### Changed
-- **Auto zoom is gone: Picture now has manual zoom, stretch and position.** The automatic measuring
+- **Auto zoom is gone: Screen now has manual zoom, stretch and position.** The automatic measuring
   of the black bars could cut titles drawn inside them (RE3 "Uptown") or lock on the wrong picture.
-  Now **Zoom** (50% to 200%, from the centre), **Picture width** and **Picture height** (50% to
-  200%) and **Move the picture** (left / right, up / down, steps of 4 px) are set by you, seen live
-  over the game, and saved per game; Y puts the selected one back to normal, and holding left / right makes the step bigger.
-  They only show in a game's menu (there is a picture to see), and work with Widescreen too. The picture
-  can be moved at any zoom, at least 160 px each way, and further when the zoom has more to show
-  (at 200%: 320 px sideways, 360 px up / down). A bezel image never moves or stretches; it only grows with a zoom above 100% (below 100% it keeps its size and the picture gets smaller inside it). Games that used Auto zoom go back to 4:3: set the zoom once.
+  A new **Zoom, stretch and position...** screen (in a game's menu, under Screen) has **Zoom**
+  (50% to 200%, from the centre), **Picture width** and **Picture height** (50% to 200%) and
+  **Move the picture** (left / right, up / down, steps of 4 px). They are seen live over the game,
+  saved per game, Y puts the selected one back to normal and holding left / right makes the step
+  bigger. It also works with Widescreen. The picture can be moved at any zoom, at least 160 px
+  each way, and further when the zoom has more to show (at 200%: 320 px sideways, 360 px up / down).
+  A bezel image never moves or stretches; it only grows with a zoom above 100% (below 100% it keeps
+  its size and the picture gets smaller inside it).
+- **4:3 Zoom** is a new Aspect: 4:3 with the zoom locked at 110%. Changing the zoom afterwards turns
+  it back into plain 4:3 with that zoom. Games that used Auto zoom now open in 4:3 Zoom.
+- The brightness (glow) effect no longer spills past the edges of the picture onto the border.
+- Fixed some Settings rows showing the name of the next row.
 
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the

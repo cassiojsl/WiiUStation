@@ -121,7 +121,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "games_chosen", &cfg.games_chosen, 0, 1 },
 	{ "cheat_warned", &cfg.cheat_warned, 0, 1 },
 	{ "usb2_use",   &cfg.usb2_use,   0, 1 },
-	{ "aspect",     &cfg.aspect,     0, 2 },
+	{ "aspect",     &cfg.aspect,     0, 3 },
 	{ "zoom",       &cfg.zoom,       50, 200 },
 	{ "stretch_w",  &cfg.stretch_w,  50, 200 },
 	{ "stretch_h",  &cfg.stretch_h,  50, 200 },
@@ -494,6 +494,7 @@ static int settings_parse(const char *path, int isGame)
 				*OPTS[i].val = v;
 	}
 	fclose(f);
+	if (cfg.aspect == WIIU_ASPECT_ZOOM) cfg.zoom = 110;   /* 4:3 Zoom is always at 110% */
 	return 1;
 }
 
