@@ -2841,6 +2841,14 @@ static void settings(void)
 		int cur = n ? map[L.sel] : -1;
 		int canPic = loaded && cur >= 0 && IS_PIC(cur);
 		if (!picMode && canPic && (b & WIIU_BTN_A)) { picMode = 1; b &= ~WIIU_BTN_A; }
+		/* Y: the zoom, the stretch and the position go back to normal */
+		if ((b & WIIU_BTN_Y) && (cur == S_ZOOM || cur == S_STRW || cur == S_STRH || cur == S_POSX || cur == S_POSY)) {
+			if (cur == S_ZOOM) cfg.zoom = 100;
+			else if (cur == S_STRW) cfg.stretch_w = 100;
+			else if (cur == S_STRH) cfg.stretch_h = 100;
+			else if (cur == S_POSX) cfg.pos_x = 0;
+			else cfg.pos_y = 0;
+		}
 		if (b & (WIIU_BTN_RIGHT | WIIU_BTN_A)) dir = 1;
 		if (b & WIIU_BTN_LEFT) dir = -1;
 
@@ -2865,7 +2873,12 @@ static void settings(void)
 			poly(rq, 3, WHITE, 255);
 			wiiu_button(52, 700, "B");
 			text(fontSmall, 76, 700, "Back", GREY, 0);
-			marquee(fontSmall, 680, 700, 1000, allHelp[cur], DIM, 1, 1);
+			int resettable = cur == S_ZOOM || cur == S_STRW || cur == S_STRH || cur == S_POSX || cur == S_POSY;
+			if (resettable) {
+				wiiu_button(190, 700, "Y");
+				text(fontSmall, 214, 700, "Reset to default", GREY, 0);
+			}
+			marquee(fontSmall, resettable ? 840 : 680, 700, resettable ? 760 : 1000, allHelp[cur], DIM, 1, 1);
 			if (statusMsg[0] && SDL_GetTicks() < statusUntil) {
 				fill(0, 548, 1280, 44, k, 160);
 				text(fontSmall, 640, 570, statusMsg, PS_YELLOW, 1);

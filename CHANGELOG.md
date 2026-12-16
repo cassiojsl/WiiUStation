@@ -7,7 +7,7 @@
   of the black bars could cut titles drawn inside them (RE3 "Uptown") or lock on the wrong picture.
   Now **Zoom** (100% to 200%, from the centre), **Picture width** and **Picture height** (50% to
   200%) and **Move the picture** (left / right, up / down, steps of 4 px) are set by you, seen live
-  over the game, and saved per game. They work with no border or the Solid frame; a bezel image has
+  over the game, and saved per game; Y puts the selected one back to normal. They work with no border or the Solid frame; a bezel image has
   its own window. Games that used Auto zoom go back to 4:3: set the zoom once.
 
 ### Removed

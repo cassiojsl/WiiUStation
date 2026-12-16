@@ -1028,14 +1028,18 @@ void video_draw_game(int dim)
 	}
 
 	if (cfg.scanlines) {
-		/* one texel per PSX line: 2 texels per line in the pattern */
-		int lines = frameH > 288 ? frameH / 2 : frameH;
+		/* one texel per PSX line: 2 texels per line in the pattern; with a zoom only
+		 * the lines of the part of the picture on screen are used */
+		int f = frameH > 288 ? 2 : 1, lines = frameH / f;
+		int y0 = src.y / f * 2, y1 = (src.y + src.h + f - 1) / f * 2;
+		if (y1 > 1024) y1 = 1024;
+		if (y1 <= y0) { y0 = 0; y1 = lines * 2 > 1024 ? 1024 : lines * 2; }
 		if (!scanTex) {
 			scanTex = make_pattern(1, 1024, scan_px, SDL_BLENDMODE_MOD);
 			if (scanTex) SDL_SetTextureScaleMode(scanTex, SDL_ScaleModeLinear);
 		}
 		if (scanTex) {
-			SDL_Rect s = { 0, 0, 1, lines * 2 > 1024 ? 1024 : lines * 2 };
+			SDL_Rect s = { 0, y0, 1, y1 - y0 };
 			SDL_RenderCopy(renderer, scanTex, &s, &dst);
 		}
 	}
