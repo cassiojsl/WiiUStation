@@ -1295,7 +1295,7 @@ static char panelGame[64];
 #define PANEL_N 7
 static const struct { int action; const char *label; } PANEL[PANEL_N] = {
 	{ HK_SAVE, "Save state" }, { HK_LOAD, "Load state" }, { HK_SLOTDOWN, "Slot -" }, { HK_SLOTUP, "Slot +" },
-	{ HK_SHOT, "Screenshot" }, { HK_PAUSE, "Pause" }, { PANEL_MENU, "Menu" },
+	{ HK_SHOT, "Take screenshot" }, { HK_PAUSE, "Pause" }, { PANEL_MENU, "Menu" },
 };
 /* 4 buttons on the first row, 3 centred on the second */
 #define PANEL_BTN(i, r) SDL_Rect r = { 40 + ((i) % 4) * 305 + ((i) >= 4 ? 152 : 0), 400 + ((i) / 4) * 150, 285, 130 }

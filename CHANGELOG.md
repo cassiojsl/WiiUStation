@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Removed
+- Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
+  card of a different game could make that game show wrong text on screen. Saves can still be
+  viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
+
 ### Fixed
 - Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was
   saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads,
