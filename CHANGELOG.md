@@ -8,9 +8,9 @@
   Now **Zoom** (50% to 200%, from the centre), **Picture width** and **Picture height** (50% to
   200%) and **Move the picture** (left / right, up / down, steps of 4 px) are set by you, seen live
   over the game, and saved per game; Y puts the selected one back to normal, and holding left / right makes the step bigger.
-  They only show in a game's menu (there is a picture to see), and work with Widescreen too. How far
-  the picture can be moved follows the zoom: as far as the zoomed picture has over the screen, so no
-  gap shows (a smaller picture can move as far as it stays whole on the screen). A bezel image never moves or stretches; it only grows with a zoom above 100% (below 100% it keeps its size and the picture gets smaller inside it). Games that used Auto zoom go back to 4:3: set the zoom once.
+  They only show in a game's menu (there is a picture to see), and work with Widescreen too. The picture
+  can be moved at any zoom, at least 160 px each way, and further when the zoom has more to show
+  (at 200%: 320 px sideways, 360 px up / down). A bezel image never moves or stretches; it only grows with a zoom above 100% (below 100% it keeps its size and the picture gets smaller inside it). Games that used Auto zoom go back to 4:3: set the zoom once.
 
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the

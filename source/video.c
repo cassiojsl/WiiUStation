@@ -919,14 +919,16 @@ int video_screen_to_game(int sx, int sy, int *gx, int *gy)
 	return 1;
 }
 
-/* how far the picture may be moved (units of 4 px): as far as the zoom allows and no
- * further. A picture bigger than the screen can move by what it has over (so the screen
- * is always covered, no gap shows); a smaller one by the free space (so it stays
- * whole on the screen). At exactly the screen's size there is nothing to move. */
+/* how far the picture may be moved (units of 4 px), whatever the zoom: always at least
+ * 160 px, even at 100% (a gap of the frame / black shows where the picture left, as
+ * wanted), and more when the zoom has more to show: a picture bigger than the screen can
+ * go as far as its edge (200%: 320 px sideways, 360 up / down), a smaller one as far as it
+ * stays whole on the screen. */
 static int pos_limit(float size, float screen)
 {
 	float d = (size > screen ? size - screen : screen - size) / 2;
-	return (int)(d / 4);
+	int l = (int)(d / 4);
+	return l < 40 ? 40 : l;
 }
 
 int video_pos_limit(int vertical)
