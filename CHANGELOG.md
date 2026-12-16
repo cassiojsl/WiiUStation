@@ -8,6 +8,11 @@
   from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
   Wii Remote. Not available on a multitap.
 
+### Changed
+- The default hotkey button is now L3 (press the left stick) instead of − (Select), which the
+  game also sees. Settings you already saved keep their hotkey button; "Restore default layout"
+  in Settings > Hotkeys switches to L3.
+
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
   card of a different game could make that game show wrong text on screen. Saves can still be

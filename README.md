@@ -119,7 +119,7 @@ Settings → Button mapping.
   shows favourites only, + searches by name. **Screenshots** can be taken
   from the menu.
 - **Region**: Auto, NTSC or PAL, also per game.
-- **Hotkeys**: hold the hotkey button (− by default) and press R / L to save /
+- **Hotkeys**: hold the hotkey button (L3 by default) and press R / L to save /
   load the quick slot, ← → to change slot, Y for a screenshot, X to pause. All configurable in Settings → Hotkeys.
 - **Controllers**: Digital, DualShock, neGcon, PlayStation Mouse, GunCon and
   Justifier. The light guns and the mouse use the GamePad touch screen.
