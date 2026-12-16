@@ -931,7 +931,19 @@ static void draw_footer(const char *hint)
 	hint = tr(hint);
 	int room = 1240 - x, w = draw_hint(x, hint, 0);
 	if (w <= room) { draw_hint(x, hint, 1); return; }
-	/* too long: it scrolls (pause, scroll to the end, pause, again) */
+	/* too long: the first part (up to three spaces) stays, the rest scrolls
+	 * (pause, scroll to the end, pause, again) */
+	const char *gap = strstr(hint, "   ");
+	if (gap && gap > hint) {
+		char head[160];
+		snprintf(head, sizeof(head), "%.*s", (int)(gap - hint), hint);
+		x += draw_hint(x, head, 1) + 34;
+		while (*gap == ' ') gap++;
+		hint = gap;
+		room = 1240 - x;
+		w = draw_hint(x, hint, 0);
+		if (w <= room) { draw_hint(x, hint, 1); return; }
+	}
 	static char shownHint[256];
 	static uint32_t start;
 	uint32_t now = SDL_GetTicks();
@@ -2616,6 +2628,7 @@ static void settings(void)
 		"Up to 5 players, for games that support the Multitap.",
 		"With the GamePad on, it is player 1. Choose the Wii controllers to make the Pro Controller or Wii Remote player 1.",
 		"Point the Wii Remote at the screen to use the menu. It needs a sensor bar: the GamePad's or the TV's.",
+		"Turns off the Wii Remote and Pro Controller after this long without use, to save the batteries.",
 		"Moves the Wii Remote's aim sideways if the shots land to the left or right of where you point.",
 		"Moves the Wii Remote's aim up or down if the shots land above or below where you point.",
 		"Change which Wii U button does what.",
@@ -3608,7 +3621,7 @@ static void update_screen(void)
 			text(fontItem, 640, 480, "What's new", WHITE, 1);
 			notesTap = tap_in(500, 450, 280, 60);
 		}
-		draw_footer(state == 1 ? "A: download and install   X: what's new" : state == 5 ? "X: what's new" : state == 4 ? "B: cancel and go back" : NULL);
+		draw_footer(state == 1 ? "A: download and install   X: what's new" : state == 5 ? "X: what's new" : NULL);
 		present();
 		if (notesTap || ((state == 1 || state == 5) && (b & WIIU_BTN_X))) {
 			notes_screen();
@@ -4048,7 +4061,7 @@ static int gamedb_download_screen(const char *title)
 		rrect(500, 470, 280, 60, 30, th(26, 32, 60), 255);
 		outline(500, 470, 280, 60, th(0, 140, 220), 255, 2);
 		text(fontItem, 640, 500, cancelling ? "Cancelling..." : "Cancel", WHITE, 1);
-		draw_footer("B: cancel and go back");
+		draw_footer(NULL);
 		present();
 		if (tap_in(500, 470, 280, 60) || back || (b & WIIU_BTN_B) || wiiu_quit) { gamedb_cancel(); cancelling = 1; }
 	}
@@ -4323,46 +4336,12 @@ static int scan_cards(void)
 	return n;
 }
 
-/* pick a card; skip = a file name not to offer (the source of a copy) */
-static int pick_card(const char *title, const char *skip, char *out, size_t on)
-{
-	int n = scan_cards(), m = 0;
-	const char *labels[MAXCARDS];
-	static char shown[MAXCARDS][256];
-	for (int i = 0; i < n; i++) {
-		if (skip && !strcmp(cardNames[i], skip)) continue;
-		snprintf(shown[m], 256, "%s", cardNames[i]);
-		labels[m] = shown[m];
-		m++;
-	}
-	list_t L = { 0, 0 };
-	transition();
-	for (;;) {
-		poll_touch();
-		uint32_t b = poll_buttons();
-		int pick = -1;
-		if (m) {
-			if (b & WIIU_BTN_UP)   L.sel = L.sel > 0 ? L.sel - 1 : m - 1;
-			if (b & WIIU_BTN_DOWN) L.sel = L.sel < m - 1 ? L.sel + 1 : 0;
-			if (b & WIIU_BTN_A) pick = L.sel;
-		}
-		draw_background();
-		int back = draw_header(title, 1);
-		if (m) { int t = list_run(&L, labels, NULL, m, 0, NULL, NULL); if (t >= 0) pick = t; }
-		else text(fontItem, 640, 360, "No other memory cards.", GREY, 1);
-		draw_footer(NULL);
-		present();
-		if (back || (b & WIIU_BTN_B) || wiiu_quit) return 0;
-		if (pick >= 0) { snprintf(out, on, "%s", shown[pick]); return 1; }
-	}
-}
-
 /* One memory card like the PlayStation's own screen: the 15 blocks as a grid of
  * big, animated icons, with the selected save's details beside it. */
 static void card_view(const char *file)
 {
 	enum { COLS = 5, CW = 140, GAP = 10, GX = 60, GY = 128 };
-	static uint8_t card[MC_SIZE], other[MC_SIZE];
+	static uint8_t card[MC_SIZE];
 	static mc_save_t saves[15];
 	SDL_Texture *icons[15][3] = { { 0 } };
 	int owner[15];                         /* block cell -> index in saves, or -1 */
@@ -4462,7 +4441,7 @@ static void card_view(const char *file)
 			}
 		}
 		draw_footer(locked ? "This card belongs to the game that is running: close the game to change it" :
-		            n ? "Y: delete   X: copy to another card" : NULL);
+		            n ? "Y: Delete" : NULL);
 		present();
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) break;
 		int sel = cell >= 0 ? owner[cell] : -1;
@@ -4477,22 +4456,6 @@ static void card_view(const char *file)
 				delArm = SDL_GetTicks();
 				status("Press Y again to delete this save.");
 			}
-		}
-		if (b & WIIU_BTN_X) {
-			char target[256], tpath[600];
-			if (pick_card("Copy to which card?", file, target, sizeof(target))) {
-				snprintf(tpath, sizeof(tpath), "%s/%s", WIIU_SAVE_DIR, target);
-				int busy = emu_memcard_path(inuse, sizeof(inuse)) && !strcmp(inuse, tpath);
-				if (busy) status("That card belongs to the game that is running.");
-				else if (!mc_load(tpath, other)) status("Could not read that memory card.");
-				else {
-					int r = mc_copy(card, saves[sel].first, other);
-					status(r == -1 ? "Not enough free blocks on that card." :
-					       r == -2 ? "That card already has this save." :
-					       mc_save(tpath, other) ? "Save copied." : "Could not write the memory card.");
-				}
-			}
-			transition();
 		}
 	}
 	for (int i = 0; i < 15; i++)
@@ -4533,7 +4496,7 @@ static void memcards(void)
 			text(fontItem, 640, 330, "No memory cards yet.", GREY, 1);
 			text_wrap(fontSmall, 640, 380, 1000, "Each game gets one in WiiUStation/saves. Cards from other emulators (.mcr, .mcd) can be copied there too.", DIM);
 		}
-		draw_footer(n ? "Y: delete card   Cards from other emulators (.mcr, .mcd) can be copied to WiiUStation/saves" : NULL);
+		draw_footer(n ? "Y: Delete card   Cards from other emulators (.mcr, .mcd) can be copied to WiiUStation/saves" : NULL);
 		present();
 		if (back || (b & WIIU_BTN_B) || wiiu_quit) return;
 		if (n && (b & WIIU_BTN_Y)) {
@@ -6057,7 +6020,7 @@ int menu_run(void)
 				break;
 			}
 			case H_SAVE: case H_LOAD: case H_CHEATS: case H_SHOT: case H_RESET: case H_DISC: case H_ACH: {
-				static const char *lab[] = { "", "Save state", "Load state", "Cheats", "Screenshot", "Reset", "" };
+				static const char *lab[] = { "", "Save state", "Load state", "Cheats", "Take screenshot", "Reset", "" };
 				const char *l = it[i].kind == H_ACH ? "Achievements" : lab[it[i].kind];
 				if (it[i].kind == H_DISC) {
 					if (emu_disk_count() > 1) snprintf(m, sizeof(m), tr("Disc %d of %d"), emu_disk_index() + 1, emu_disk_count());

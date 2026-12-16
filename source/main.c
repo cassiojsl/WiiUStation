@@ -100,7 +100,7 @@ const int default_hotkeys[HK_COUNT] = {
 const char *hotkey_name(int i)
 {
 	static const char *n[HK_COUNT] = { "Hotkey button (hold)", "Save state", "Load state",
-		"Next slot", "Previous slot", "Screenshot", "Fast forward on/off", "Pause", "Reset" };
+		"Next slot", "Previous slot", "Take screenshot", "Fast forward on/off", "Pause", "Reset" };
 	return i >= 0 && i < HK_COUNT ? n[i] : "";
 }
 

@@ -162,7 +162,7 @@ Settings → Button mapping.
 - **Reset all settings**: Settings → Reset all settings puts every option
   back to its default (your games folder is kept).
 - **Memory cards**: view the saves of each card as a PlayStation-style grid
-  of animated icons, delete them and copy them between cards. Cards from other emulators (`.mcr`,
+  of animated icons and delete saves. Cards from other emulators (`.mcr`,
   `.mcd`) copied to `WiiUStation/saves` show up too.
 - **Gallery** of screenshots, **menu sounds** and an opening animation, the
   GamePad **battery** next to the clock. Optional soft **menu music**
