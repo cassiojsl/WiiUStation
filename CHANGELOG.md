@@ -5,7 +5,7 @@
 ### Changed
 - **Auto zoom is gone: Screen now has manual zoom, stretch and position.** The automatic measuring
   of the black bars could cut titles drawn inside them (RE3 "Uptown") or lock on the wrong picture.
-  A new **Zoom, stretch and position...** screen (in a game's menu, under Screen) has **Zoom**
+  A new **Adjust picture...** screen (in a game's menu, under Screen) has **Zoom**
   (50% to 200%, from the centre), **Picture width** and **Picture height** (50% to 200%) and
   **Move the picture** (left / right, up / down, steps of 4 px). They are seen live over the game,
   saved per game, Y puts the selected one back to normal and holding left / right makes the step

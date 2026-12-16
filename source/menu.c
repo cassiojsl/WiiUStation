@@ -2679,7 +2679,7 @@ static void settings(void)
 	       S_RETRO, S_RESET, S_UPDATE, S_COUNT };
 	static const char *allLabels[S_COUNT] = {
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "USB 2 games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
-		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen", "Zoom, stretch and position...",
+		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen", "Adjust picture...",
 		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
 		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Controller auto-off", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
 		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...",

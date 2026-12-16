@@ -763,7 +763,7 @@
 { "Move the picture: left / right", "画像を移動: 左 / 右" },
 { "Move the picture: up / down", "画像を移動: 上 / 下" },
 { "The shape and size of the picture: 4:3, 4:3 Zoom (zoom locked at 110%), stretch or whole multiples.", "画像の形とサイズ: 4:3、4:3 ズーム（ズーム110%固定）、引き伸ばし、整数倍。" },
-{ "Zoom, stretch and position...", "ズーム・引き伸ばし・位置..." },
+{ "Adjust picture...", "画像を調整..." },
 { "Zoom the picture, stretch its width or height and move it, to hide the black bars of some games. You see the changes on the game as you make them.", "画像を拡大し、幅や高さを引き伸ばして動かすことで、一部のゲームの黒帯を隠せます。変更はゲーム画面ですぐに確認できます。" },
 { "Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.", "画像を中心から拡大し、一部のゲームの黒い帯を隠します。画像のフレームは一緒に大きくなります。100%より小さくすると、画像だけが小さくなりフレームはそのままです。" },
 { "Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.", "画像を横に引き伸ばしたり縮めたりします。100%が通常の形です。フレームは変わりません。" },
