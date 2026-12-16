@@ -81,6 +81,8 @@ typedef struct {
 	int frameskip;      /* 0 off, 1 auto */
 	int show_fps;
 	int aspect;
+	int zoom_t, zoom_b;  /* 4:3 Zoom: crop at the top / bottom, in 0.5% of the picture height */
+	int pos_x, pos_y;    /* picture shift, in 4 px steps of the 1280x720 screen */
 	int filter;
 	int scanlines;
 	int crt;            /* CRT aperture-grille mask */

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+- **4:3 Auto zoom is now 4:3 Zoom, and you set it yourself.** The automatic measuring of the black
+  bars could cut titles drawn inside them (RE3 "Uptown") or lock on the wrong picture. Now Picture >
+  4:3 Zoom has "Crop the top" and "Crop the bottom" (steps of 0.5%), shown live over the game, and
+  saved per game. Games that used Auto zoom start with no crop: set it once.
+- **Move the picture** (Picture): left / right and up / down, in steps of 4 px, saved per game.
+  Available with no border or the Solid frame; a bezel image has its own window.
+
 ### Added
 - **Light gun for player 2**: Settings > Player 2 controller now offers GunCon and Justifier. Player 2
   aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons

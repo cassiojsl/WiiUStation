@@ -122,6 +122,10 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "cheat_warned", &cfg.cheat_warned, 0, 1 },
 	{ "usb2_use",   &cfg.usb2_use,   0, 1 },
 	{ "aspect",     &cfg.aspect,     0, 3 },
+	{ "zoom_t",     &cfg.zoom_t,     0, 60 },
+	{ "zoom_b",     &cfg.zoom_b,     0, 60 },
+	{ "pos_x",      &cfg.pos_x,      -40, 40 },
+	{ "pos_y",      &cfg.pos_y,      -40, 40 },
 	{ "filter",     &cfg.filter,     0, 2 },
 	{ "fx",         &cfg.fx,         0, FX_COUNT - 1 },
 	{ "vsync",      &cfg.vsync,      0, 2 },
@@ -364,6 +368,8 @@ static void settings_defaults(void)
 	cfg.frameskip = 1;     /* Auto: skips a frame only when the game is late (the sound does not break) */
 	cfg.show_fps = 0;
 	cfg.aspect = WIIU_ASPECT_4_3;
+	cfg.zoom_t = cfg.zoom_b = 0;
+	cfg.pos_x = cfg.pos_y = 0;
 	cfg.filter = WIIU_FILTER_SHARP_BILINEAR;   /* Sharp smooth */
 	cfg.scanlines = 0;
 	cfg.crt = 0;

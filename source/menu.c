@@ -2568,7 +2568,7 @@ static void settings(void)
 {
 	if (usbfs_count() < 2) usbfs_mount();      /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_GAMESUSB2, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
-	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_PADSLEEP, S_AIMX, S_AIMY,
+	       S_ASPECT, S_ZOOMT, S_ZOOMB, S_POSX, S_POSY, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_PADSLEEP, S_AIMX, S_AIMY,
 	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV,
 #ifdef WIIU_DEV
 	       S_DEV,
@@ -2577,7 +2577,7 @@ static void settings(void)
 	static const char *allLabels[S_COUNT] = {
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "USB 2 games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
 		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen",
-		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
+		"Picture", "Crop the top", "Crop the bottom", "Move the picture: left / right", "Move the picture: up / down", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
 		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Controller auto-off", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
 		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...",
 #ifdef WIIU_DEV
@@ -2609,7 +2609,11 @@ static void settings(void)
 		"Shows the frames per second in a corner.",
 		"Waits for the screen to refresh before showing a frame, so the picture never tears.",
 		"Turns the game's sound on or off.",
-		"The shape and size of the picture: 4:3, Auto zoom, stretch or whole multiples.",
+		"The shape and size of the picture: 4:3, Zoom (you crop it), stretch or whole multiples.",
+		"For games with black bars: crops the top of the picture and fills the screen height. Changes are seen as you make them.",
+		"For games with black bars: crops the bottom of the picture and fills the screen height. Changes are seen as you make them.",
+		"Moves the picture to the left or right. Only with no border or the Solid frame.",
+		"Moves the picture up or down. Only with no border or the Solid frame.",
 		"Smooth softens the pixels, Pixel keeps them square, Sharp smooth is a mix.",
 		"What fills the sides of the screen: a blurred copy of the game, a frame or your own image.",
 		"Colour of the background behind the picture (Solid frame).",
@@ -2651,7 +2655,7 @@ static void settings(void)
 	int map[S_COUNT];
 	list_t L = { 0, 0 };
 	int picMode = 0;                  /* the picture options over the game */
-	char scopeStr[96], gd[80], gdu[80], gdu2[80], ffs[8], dzs[8], aimxs[8], aimys[8];
+	char zts[12], zbs[12], pxs[8], pys[8], scopeStr[96], gd[80], gdu[80], gdu2[80], ffs[8], dzs[8], aimxs[8], aimys[8];
 	transition();
 
 	for (;;) {
@@ -2662,6 +2666,8 @@ static void settings(void)
 			if (i == S_SRC && !usbfs_mounted()) continue;
 			if (i == S_GAMES && src_effective() == 1) continue;
 			if ((i == S_BGCOLOR || i == S_BGGRAD) && cfg.bezel != BEZEL_SHADOW) continue;   /* only for Solid frame */
+			if ((i == S_ZOOMT || i == S_ZOOMB) && cfg.aspect != WIIU_ASPECT_ZOOM) continue;   /* only for 4:3 Zoom */
+			if ((i == S_POSX || i == S_POSY) && (cfg.aspect == WIIU_ASPECT_STRETCH || (cfg.bezel != BEZEL_OFF && cfg.bezel != BEZEL_SHADOW))) continue;   /* a bezel image has its own window */
 			if (i == S_FFWD || i == S_FFSPEED) continue;   /* fast forward was removed */
 			if (i == S_GAMESUSB && src_effective() == 0) continue;
 			if (i == S_GAMESUSB2 && (src_effective() == 0 || !usbfs_drive_mounted(1))) continue;   /* only with a second drive there */
@@ -2768,8 +2774,12 @@ static void settings(void)
 			case S_FPS:    values[k] = cfg.show_fps == 2 ? "Detailed" : cfg.show_fps ? "On" : "Off"; break;
 			case S_AUDIO:  values[k] = cfg.audio ? "On" : "Off"; break;
 			case S_ASPECT: values[k] = cfg.aspect == WIIU_ASPECT_4_3 ? "4:3" :
-			                           cfg.aspect == WIIU_ASPECT_ZOOM ? "4:3 Auto zoom" :
+			                           cfg.aspect == WIIU_ASPECT_ZOOM ? "4:3 Zoom" :
 			                           cfg.aspect == WIIU_ASPECT_STRETCH ? "Stretch" : "Integer"; break;
+			case S_ZOOMT: snprintf(zts, sizeof(zts), "%d.%d%%", cfg.zoom_t / 2, cfg.zoom_t % 2 * 5); values[k] = zts; break;
+			case S_ZOOMB: snprintf(zbs, sizeof(zbs), "%d.%d%%", cfg.zoom_b / 2, cfg.zoom_b % 2 * 5); values[k] = zbs; break;
+			case S_POSX:  snprintf(pxs, sizeof(pxs), "%+d", cfg.pos_x); values[k] = pxs; break;
+			case S_POSY:  snprintf(pys, sizeof(pys), "%+d", cfg.pos_y); values[k] = pys; break;
 			case S_FILTER: values[k] = cfg.filter == WIIU_FILTER_LINEAR ? "Smooth" :
 			                           cfg.filter == WIIU_FILTER_NEAREST ? "Pixel" : "Sharp smooth"; break;
 			case S_DRC: {
@@ -2818,7 +2828,7 @@ static void settings(void)
 		/* the picture options of a running game: A (or a tap) on one opens
 		 * them over the game itself, full screen, so every change is seen as
 		 * it happens; B goes back to the list */
-#define IS_PIC(r) ((r) == S_ASPECT || (r) == S_FILTER || (r) == S_BEZEL || (r) == S_BGCOLOR || (r) == S_BGGRAD || (r) == S_WIDE || \
+#define IS_PIC(r) ((r) == S_ASPECT || (r) == S_ZOOMT || (r) == S_ZOOMB || (r) == S_POSX || (r) == S_POSY || (r) == S_FILTER || (r) == S_BEZEL || (r) == S_BGCOLOR || (r) == S_BGGRAD || (r) == S_WIDE || \
                    (r) == S_SCAN || (r) == S_CRT || (r) == S_FX || (r) == S_DITHER)
 		if (picMode && !(loaded && n && IS_PIC(map[L.sel]))) picMode = 0;
 		if (b & (WIIU_BTN_UP | WIIU_BTN_DOWN)) {
@@ -2938,9 +2948,13 @@ static void settings(void)
 			int k = 0;
 			while (k < 4 && ord[k] != cfg.aspect) k++;
 			cfg.aspect = ord[(k + 4 + dir) % 4];
-			if (cfg.aspect == WIIU_ASPECT_ZOOM) status("Crops the black borders the game draws, then fills the height.");
+			if (cfg.aspect == WIIU_ASPECT_ZOOM) status("Crop the black bars of the game yourself, below.");
 			break;
 		}
+		case S_ZOOMT: cfg.zoom_t += dir; if (cfg.zoom_t < 0) cfg.zoom_t = 0; if (cfg.zoom_t > 60) cfg.zoom_t = 60; break;
+		case S_ZOOMB: cfg.zoom_b += dir; if (cfg.zoom_b < 0) cfg.zoom_b = 0; if (cfg.zoom_b > 60) cfg.zoom_b = 60; break;
+		case S_POSX:  cfg.pos_x += dir; if (cfg.pos_x < -40) cfg.pos_x = -40; if (cfg.pos_x > 40) cfg.pos_x = 40; break;
+		case S_POSY:  cfg.pos_y += dir; if (cfg.pos_y < -40) cfg.pos_y = -40; if (cfg.pos_y > 40) cfg.pos_y = 40; break;
 		case S_FILTER: cfg.filter = (cfg.filter + 3 + dir) % 3; break;
 		case S_FX:     cfg.fx = (cfg.fx + FX_COUNT + dir) % FX_COUNT; break;
 		case S_DRC:
