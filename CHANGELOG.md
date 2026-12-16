@@ -8,6 +8,9 @@
   from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
   Wii Remote. Not available on a multitap.
 
+- **log.txt now lists the cheats**: when a game opens, each of its cheats with its name, on / off and
+  the start of its code, and a line whenever one is turned on or off.
+
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
   card of a different game could make that game show wrong text on screen. Saves can still be

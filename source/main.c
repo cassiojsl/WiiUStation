@@ -1959,7 +1959,7 @@ static void cheats_apply(void)
 		retro_cheat_set(slot, true, cheats[i].code);
 		slot++;
 	}
-	if (wsActive != ws) varsDirty = 1;   /* overscan "hack" follows it */
+	if (wsActive != ws) { varsDirty = 1; wlog("cheats: widescreen code %s", ws ? "on" : "off"); }   /* overscan "hack" follows it */
 	wsActive = ws;
 	video_set_widescreen(ws);
 }
@@ -1984,6 +1984,7 @@ static void cheats_load(void)
 	if (!f) {
 		/* none on the SD card: fetch it from the libretro database */
 		chtPath[0] = 0;
+		wlog("cheats: no file for this game on the SD card%s", chtState != 3 ? ", fetching it from the database" : " (the database has none)");
 		cheats_apply();
 		cheatsReady = 1;
 		if (chtState != 3) cheats_fetch(base);
@@ -2004,6 +2005,9 @@ static void cheats_load(void)
 	fclose(f);
 	for (int i = 0; i < ncheats; i++)
 		if (!cheats[i].desc[0]) snprintf(cheats[i].desc, sizeof(cheats[i].desc), "Cheat %d", i + 1);
+	wlog("cheats: %d read from %s", ncheats, chtPath);
+	for (int i = 0; i < ncheats; i++)
+		wlog("cheat %d: %s [%s] %.60s%s", i + 1, cheats[i].desc, cheats[i].on ? "on" : "off", cheats[i].code, strlen(cheats[i].code) > 60 ? "..." : "");
 	cheats_apply();
 	cheatsReady = 1;
 	if (cfg.widescreen && !wsActive)
@@ -2030,6 +2034,7 @@ void emu_cheat_toggle(int i)
 {
 	if (i < 0 || i >= ncheats) return;
 	cheats[i].on = !cheats[i].on;
+	wlog("cheat %d turned %s: %s", i + 1, cheats[i].on ? "on" : "off", cheats[i].desc);
 	cheats_apply();
 	cheats_save();
 }
