@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+- Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
+  card of a different game could make that game show wrong text on screen. Saves can still be
+  viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
+
 ## v1.0.8
 
 ### Added

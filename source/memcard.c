@@ -165,37 +165,6 @@ void mc_delete(uint8_t *card, int first)
 	}
 }
 
-/* 0 ok, -1 not enough free blocks, -2 a save with that name is there */
-int mc_copy(const uint8_t *src, int first, uint8_t *dst)
-{
-	int chain[15], n = 0, blk = first;
-	while (blk >= 1 && blk <= 15 && n < 15) {
-		chain[n++] = blk;
-		const uint8_t *d = src + blk * FRAME;
-		unsigned next = d[8] | (d[9] << 8);
-		if (next == 0xFFFF || next > 14) break;
-		blk = next + 1;
-	}
-	for (int b = 1; b <= 15; b++)
-		if (dst[b * FRAME] == 0x51 && !memcmp(dst + b * FRAME + 0x0A, src + first * FRAME + 0x0A, 20)) return -2;
-	int freeb[15], nf = 0;
-	for (int b = 1; b <= 15 && nf < n; b++) {
-		uint8_t st = dst[b * FRAME];
-		if (st == 0xA0 || st == 0xA1 || st == 0xA2 || st == 0xA3) freeb[nf++] = b;
-	}
-	if (nf < n) return -1;
-	for (int i = 0; i < n; i++) {
-		uint8_t *d = dir_frame(dst, freeb[i]);
-		memcpy(d, src + chain[i] * FRAME, FRAME);
-		unsigned next = i + 1 < n ? (unsigned)(freeb[i + 1] - 1) : 0xFFFF;
-		d[8] = next & 0xFF;
-		d[9] = next >> 8;
-		fix_checksum(d);
-		memcpy(dst + freeb[i] * BLOCK, src + chain[i] * BLOCK, BLOCK);
-	}
-	return 0;
-}
-
 /* a blank, formatted card */
 void mc_format(uint8_t *card)
 {

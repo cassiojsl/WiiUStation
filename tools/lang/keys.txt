@@ -772,3 +772,4 @@ Its games can be listed together with the others.
 Choose the folder
 Skip: use one USB drive
 Not used
+Y: delete
