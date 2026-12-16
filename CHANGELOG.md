@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **Light gun for player 2**: Settings > Player 2 controller now offers GunCon and Justifier. Player 2
+  aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons
+  from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
+  Wii Remote. Not available on a multitap.
+
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
   card of a different game could make that game show wrong text on screen. Saves can still be
