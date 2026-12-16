@@ -148,21 +148,6 @@ void video_set_pixel_format(int fmt)
 	pixfmt = fmt;
 }
 
-/* ---- manual zoom ("4:3 Zoom"): the user crops the top and the bottom of the
- * picture (letterboxed games) and the rest is scaled to fill the height.
- * The amounts are percentages of the frame height, so they hold when a game
- * switches between 240 and 480 lines. Nothing is measured: what you set is
- * what you get. */
-static void crop_rect(SDL_Rect *src)
-{
-	src->x = 0; src->y = 0; src->w = frameW; src->h = frameH;
-	if (cfg.aspect != WIIU_ASPECT_ZOOM) return;
-	int t = frameH * cfg.zoom_t / 200, b = frameH * cfg.zoom_b / 200;   /* units of 0.5% */
-	if (frameH - t - b < frameH / 4) return;        /* never leave less than a quarter */
-	src->y = t;
-	src->h = frameH - t - b;
-}
-
 /* the frame as opaque ARGB8888 in conv (stride w) */
 static void convert_frame(const void *data, unsigned w, unsigned h, size_t pitch)
 {
@@ -419,17 +404,6 @@ static void compute_dest(SDL_Rect *r, const SDL_Rect *src)
 		return;
 	}
 	switch (cfg.aspect) {
-	case WIIU_ASPECT_ZOOM: {
-		/* the full frame is 4:3; the cropped part keeps the same pixel shape
-		 * and is scaled to the full height (so it gets a bit wider) */
-		float aspect = (4.0f / 3.0f) * ((float)src->w / frameW) / ((float)src->h / frameH);
-		r->h = H;
-		r->w = (int)(H * aspect);
-		if (r->w > W) { r->w = W; r->h = (int)(W / aspect); }
-		r->x = (W - r->w) / 2;
-		r->y = (H - r->h) / 2;
-		break;
-	}
 	case WIIU_ASPECT_STRETCH:
 		r->x = 0; r->y = 0; r->w = W; r->h = H;
 		break;
@@ -953,7 +927,7 @@ void video_draw_game(int dim)
 
 	const int bz = cfg.aspect == WIIU_ASPECT_STRETCH ? BEZEL_OFF : cfg.bezel;   /* stretched to the whole screen: no border at all */
 	SDL_Rect src, dst;
-	crop_rect(&src);
+	src.x = 0; src.y = 0; src.w = frameW; src.h = frameH;
 	compute_dest(&dst, &src);
 	SDL_Texture *gbTex = NULL;
 	if (bz == BEZEL_GAME) {            /* the game's own bezel: the picture goes in its window */
@@ -965,12 +939,29 @@ void video_draw_game(int dim)
 			dst.x = gx + (gw - dst.w) / 2; dst.y = gy + (gh - dst.h) / 2;
 		}
 	}
-	/* position: X / Y shift of the picture (1 unit = 4 px of the 1280x720 screen).
-	 * Only where nothing is fixed around it: a bezel image has its own window,
-	 * and widescreen / stretch fill the whole screen. */
-	if (!wideOn && cfg.aspect != WIIU_ASPECT_STRETCH && (bz == BEZEL_OFF || bz == BEZEL_SHADOW)) {
-		dst.x += cfg.pos_x * 4;
-		dst.y += cfg.pos_y * 4;
+	/* zoom, stretch and position: the picture is scaled from its centre (the same
+	 * on both axes for the zoom, one axis at a time for the stretch) and shifted (1 unit
+	 * of X / Y = 4 px of the 1280x720 screen), then clipped to the screen: the part
+	 * that falls outside is cut from the source, so every effect below still sees
+	 * a picture that fits the screen. Only where nothing is fixed around it: a
+	 * bezel image has its own window, and widescreen / stretch fill the screen. */
+	if (!wideOn && cfg.aspect != WIIU_ASPECT_STRETCH && (bz == BEZEL_OFF || bz == BEZEL_SHADOW) &&
+	    (cfg.zoom != 100 || cfg.stretch_w != 100 || cfg.stretch_h != 100 || cfg.pos_x || cfg.pos_y)) {
+		float nw = dst.w * cfg.zoom / 100.0f * cfg.stretch_w / 100.0f, nh = dst.h * cfg.zoom / 100.0f * cfg.stretch_h / 100.0f;
+		float x0 = dst.x + dst.w / 2.0f + cfg.pos_x * 4 - nw / 2, y0 = dst.y + dst.h / 2.0f + cfg.pos_y * 4 - nh / 2;
+		float cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
+		float cx1 = x0 + nw > 1280 ? 1280 : x0 + nw, cy1 = y0 + nh > 720 ? 720 : y0 + nh;
+		if (cx1 - cx0 >= 16 && cy1 - cy0 >= 16) {          /* something is left on the screen */
+			int sx = src.x + (int)((cx0 - x0) / nw * src.w + 0.5f), sy = src.y + (int)((cy0 - y0) / nh * src.h + 0.5f);
+			int sw = (int)((cx1 - cx0) / nw * src.w + 0.5f), sh = (int)((cy1 - cy0) / nh * src.h + 0.5f);
+			if (sw < 1) sw = 1;
+			if (sh < 1) sh = 1;
+			if (sx + sw > src.x + src.w) sw = src.x + src.w - sx;
+			if (sy + sh > src.y + src.h) sh = src.y + src.h - sy;
+			src.x = sx; src.y = sy; src.w = sw; src.h = sh;
+			dst.x = (int)(cx0 + 0.5f); dst.y = (int)(cy0 + 0.5f);
+			dst.w = (int)(cx1 - cx0 + 0.5f); dst.h = (int)(cy1 - cy0 + 0.5f);
+		}
 	}
 	lastSrc = src;
 	lastDst = dst;
