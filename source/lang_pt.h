@@ -721,6 +721,7 @@
 { "X: what's new", "X: novidades" },
 { "XA audio (music, voices)", "Áudio XA (músicas, vozes)" },
 { "Y: change the order", "Y: mudar a ordem" },
+{ "Y: delete", "Y: apagar" },
 { "Y: delete   X: copy to another card", "Y: apagar   X: copiar para outro cartão" },
 { "Y: delete card   Cards from other emulators (.mcr, .mcd) can be copied to WiiUStation/saves", "Y: excluir cartão   Cartões de outros emuladores (.mcr, .mcd) podem ser copiados para WiiUStation/saves" },
 { "Yes", "Sim" },

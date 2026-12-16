@@ -783,6 +783,7 @@ r'   \xe2\x98\x85 Favourites': r'   \xe2\x98\x85 Favoritos',
 "Choose the folder": "Escolher a pasta",
 "Skip: use one USB drive": "Pular: usar uma unidade USB",
 "Not used": "Não usada",
+"Y: delete": "Y: apagar",
 }
 import sys, re
 strings = open(sys.argv[1]).read().split("\n")
