@@ -7,6 +7,12 @@
   card of a different game could make that game show wrong text on screen. Saves can still be
   viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
 
+### Fixed
+- Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was
+  saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads,
+  Circle and Cross are the gun's A and B, Start is Start (the default layout keeps B to shoot and
+  A to reload). The mapping screen names these buttons when the controller is a light gun.
+
 ## v1.0.8
 
 ### Added

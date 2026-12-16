@@ -992,8 +992,26 @@ static unsigned port_device(int port)
 	}
 }
 
+static uint32_t psx_mask(const wiiu_pad_state *p, int analog);
+
+/* The light gun's buttons on a Wii Remote / Nunchuk come from the same Button mapping screen as the pad:
+ * Square = trigger, Triangle = reload, Circle = A, Cross = B, Start = Start (the default layout makes
+ * B shoot and A reload when pointing). */
+typedef struct { int trig, reload, a, b, start; } gunbtns_t;
+static gunbtns_t gun_buttons(const wiiu_pad_state *w)
+{
+	uint32_t m = psx_mask(w, 1);
+	gunbtns_t g;
+	g.trig   = (m >> 1) & 1;   /* RETRO_DEVICE_ID_JOYPAD_Y  (Square)   */
+	g.reload = (m >> 9) & 1;   /* RETRO_DEVICE_ID_JOYPAD_X  (Triangle) */
+	g.a      = (m >> 8) & 1;   /* RETRO_DEVICE_ID_JOYPAD_A  (Circle)   */
+	g.b      = m & 1;          /* RETRO_DEVICE_ID_JOYPAD_B  (Cross)    */
+	g.start  = (m >> 3) & 1;   /* RETRO_DEVICE_ID_JOYPAD_START         */
+	return g;
+}
+
 /* touch state for the gun and the mouse, updated once per frame */
-static struct { int down, inside, gx, gy, lastX, lastY, dx, dy, ir, irIn, irShot, irReload; } touch;
+static struct { int down, inside, gx, gy, lastX, lastY, dx, dy, ir, irIn, irShot, irReload, irA, irB, irStart; } touch;
 
 static void touch_update(void)
 {
@@ -1011,7 +1029,7 @@ static void touch_update(void)
 	touch.down = down;
 
 	/* a Wii Remote pointing at the sensor bar is the gun: B shoots, A reloads */
-	touch.ir = 0;
+	touch.ir = touch.irA = touch.irB = touch.irStart = 0;
 	for (int i = 1; i < WIIU_MAX_PADS; i++) {
 		const wiiu_pad_state *w = wiiu_input_get(i);
 		if (!w->connected || !w->ir_valid) continue;
@@ -1023,8 +1041,12 @@ static void touch_update(void)
 			touch.gx = gx < -32767 ? -32767 : gx > 32767 ? 32767 : gx;
 			touch.gy = gy < -32767 ? -32767 : gy > 32767 ? 32767 : gy;
 		}
-		touch.irShot = (w->wraw & (1u << WR_B)) != 0;
-		touch.irReload = (w->wraw & (1u << WR_A)) != 0;
+		gunbtns_t g = gun_buttons(w);
+		touch.irShot = g.trig;
+		touch.irReload = g.reload;
+		touch.irA = g.a;
+		touch.irB = g.b;
+		touch.irStart = g.start;
 		touch.ir = 1;
 		break;
 	}
@@ -1152,16 +1174,20 @@ static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, un
 	case RETRO_DEVICE_LIGHTGUN: {
 		/* player 1 aims by touching the GamePad screen; touching outside
 		 * the picture reloads. A / B / + are the gun's other buttons. */
-		uint32_t h = wiiu_input_get(0)->held | p->held;
+		int remote = p->kind >= PADKIND_REMOTE;
+		/* a Wii Remote / Nunchuk uses its own layout (Button mapping), not the fixed GamePad buttons */
+		uint32_t h = wiiu_input_get(0)->held | (remote ? 0 : p->held);
+		gunbtns_t rg = { 0, 0, 0, 0, 0 };
+		if (remote) rg = gun_buttons(p);
 		switch (id) {
 		case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X:     return (int16_t)touch.gx;
 		case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y:     return (int16_t)touch.gy;
 		case RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN: return (touch.down && !touch.inside) || (touch.ir && !touch.irIn);
-		case RETRO_DEVICE_ID_LIGHTGUN_TRIGGER:      return (touch.down && touch.inside) || (touch.ir && touch.irShot && touch.irIn) || (h & WIIU_BTN_ZR) != 0;
-		case RETRO_DEVICE_ID_LIGHTGUN_RELOAD:       return (touch.down && !touch.inside) || (touch.ir && (touch.irReload || (touch.irShot && !touch.irIn))) || (h & WIIU_BTN_ZL) != 0;
-		case RETRO_DEVICE_ID_LIGHTGUN_AUX_A:        return (h & WIIU_BTN_A) != 0 && !touch.ir;
-		case RETRO_DEVICE_ID_LIGHTGUN_AUX_B:        return (h & WIIU_BTN_B) != 0;
-		case RETRO_DEVICE_ID_LIGHTGUN_START:        return (h & WIIU_BTN_PLUS) != 0;
+		case RETRO_DEVICE_ID_LIGHTGUN_TRIGGER:      return (touch.down && touch.inside) || (touch.ir && touch.irShot && touch.irIn) || (!touch.ir && rg.trig) || (h & WIIU_BTN_ZR) != 0;
+		case RETRO_DEVICE_ID_LIGHTGUN_RELOAD:       return (touch.down && !touch.inside) || (touch.ir && (touch.irReload || (touch.irShot && !touch.irIn))) || rg.reload || (h & WIIU_BTN_ZL) != 0;
+		case RETRO_DEVICE_ID_LIGHTGUN_AUX_A:        return ((h & WIIU_BTN_A) != 0 && !touch.ir) || rg.a || touch.irA;
+		case RETRO_DEVICE_ID_LIGHTGUN_AUX_B:        return (h & WIIU_BTN_B) != 0 || rg.b || touch.irB;
+		case RETRO_DEVICE_ID_LIGHTGUN_START:        return (h & WIIU_BTN_PLUS) != 0 || rg.start || touch.irStart;
 		}
 		return 0;
 	}
