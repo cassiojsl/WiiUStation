@@ -14,6 +14,9 @@
   viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
 
 ### Fixed
+- A USB drive that is not FAT32 (for example one formatted by the Wii U) is now opened once and then
+  left alone. Before, it was opened and read again every time the menu opened, including when HOME
+  was pressed during a game.
 - Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was
   saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads,
   Circle and Cross are the gun's A and B, Start is Start (the default layout keeps B to shoot and

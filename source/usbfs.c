@@ -28,6 +28,7 @@ static const char *const RAW_DEV[NSLOTS] = { "/dev/usb01", "/dev/usb02" };
 static const char *const MOUNT_NAME[NSLOTS] = { "usb", "usb2" };
 
 static int mochaOk, noneLogged, mountedCount;
+static int notFat[NSLOTS];                     /* the slot holds a drive that is not FAT32: it is not opened again */
 static FSAClientHandle fsa = -1;               /* one /dev/fsa client, shared by the raw handles */
 static int32_t rawFd[NSLOTS] = { -1, -1 };     /* the open raw device of each slot */
 static int slotDrive[NSLOTS] = { -1, -1 };     /* the drive (0 = "usb:", 1 = "usb2:") the slot is mounted as, or -1 */
@@ -78,7 +79,8 @@ static int mount_slot(int s, int drive)
 	const DISC_INTERFACE *d = IFACE[s];
 	if (!d->startup() || !d->isInserted()) { d->shutdown(); return 0; }
 	if (!fatMount(MOUNT_NAME[drive], d, 0, 32, 64)) {
-		wlog("usb: %s is not FAT32 (or has no FAT partition)", RAW_DEV[s]);
+		wlog("usb: %s is not FAT32 (or has no FAT partition): ignored until the app restarts", RAW_DEV[s]);
+		notFat[s] = 1;
 		d->shutdown();
 		return 0;
 	}
@@ -105,7 +107,7 @@ int usbfs_mount(void)
 		mochaOk = 1;
 	}
 	for (int s = 0; s < NSLOTS; s++) {
-		if (slotDrive[s] >= 0) continue;
+		if (slotDrive[s] >= 0 || notFat[s]) continue;     /* a drive that is not FAT32 is left alone */
 		int drive = driveSlot[0] < 0 ? 0 : driveSlot[1] < 0 ? 1 : -1;
 		if (drive < 0) break;
 		mount_slot(s, drive);
@@ -158,6 +160,7 @@ void usbfs_unmount(void)
 		IFACE[s]->shutdown();
 	}
 	mountedCount = 0;
+	notFat[0] = notFat[1] = 0;
 	if (fsa >= 0) { IOS_Close(fsa); fsa = -1; }
 	if (mochaOk) { Mocha_DeInitLibrary(); mochaOk = 0; }
 }
