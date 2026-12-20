@@ -1546,9 +1546,10 @@ static int scan_dir(const char *path, entry_t **out)
 /* game browser views                                                       */
 /* ------------------------------------------------------------------------ */
 /* cfg.view: the first two keep their old numbers in settings.cfg */
-enum { VIEW_GRID = 0, VIEW_LIST, VIEW_COMPACT, VIEW_SHELF, VIEW_CAROUSEL, VIEW_COUNT };
+enum { VIEW_GRID = 0, VIEW_LIST, VIEW_COMPACT, VIEW_SHELF, VIEW_CAROUSEL,
+       VIEW_FLOW, VIEW_WHEEL, VIEW_STACK, VIEW_BAR, VIEW_POSTER, VIEW_DOUBLE, VIEW_COUNT };   /* the last six are other styles of the carousel */
 /* VIEW_SHELF was removed; its number is kept so old settings files still load */
-static const int viewOrder[] = { VIEW_CAROUSEL, VIEW_GRID, VIEW_COMPACT, VIEW_LIST };
+static const int viewOrder[] = { VIEW_CAROUSEL, VIEW_FLOW, VIEW_WHEEL, VIEW_STACK, VIEW_BAR, VIEW_POSTER, VIEW_DOUBLE, VIEW_GRID, VIEW_COMPACT, VIEW_LIST };
 #define NVIEWS (int)(sizeof(viewOrder) / sizeof(viewOrder[0]))
 static const char *view_name(int v)
 {
@@ -1556,8 +1557,19 @@ static const char *view_name(int v)
 	case VIEW_LIST:     return "List";
 	case VIEW_COMPACT:  return "Compact grid";
 	case VIEW_CAROUSEL: return "Carousel";
+	case VIEW_FLOW:     return "Cover Flow";
+	case VIEW_WHEEL:    return "Wheel";
+	case VIEW_STACK:    return "Stack";
+	case VIEW_BAR:      return "Bar";
+	case VIEW_POSTER:   return "Poster";
+	case VIEW_DOUBLE:   return "Two rows";
 	default:            return "Grid";
 	}
+}
+/* the carousel and its four other styles share the navigation: only the drawing differs */
+static int is_carousel_view(int v)
+{
+	return v == VIEW_CAROUSEL || (v >= VIEW_FLOW && v <= VIEW_DOUBLE);
 }
 static int view_next(int v, int dir)
 {
@@ -1591,6 +1603,37 @@ typedef struct {
 	float pos;         /* carousel position, eases towards sel */
 	int lastSel;       /* the selection of the previous frame (the grid follows it only when it changes) */
 } grid_t;
+
+/* A cover that was not there yet when first drawn is not drawn at all; when it arrives it fades in (0..255).  A cover
+ * that was already there is shown at once.  Remembers the last 128 covers it saw missing. */
+/* the game has no cover at all (none online, or no id): it keeps the disc mark, unlike one that is only loading */
+static int cover_none(const char *id)
+{
+	if (!id || !id[0]) return 1;
+	if (id[0] == '@') return covers_status(id) == 0;
+	return covers_missing(id);
+}
+
+static int cover_fade(const char *id, int loaded)
+{
+	enum { N = 128, MS = 350 };
+	static struct { char id[48]; Uint32 t0; } seen[N];
+	static int next;
+	if (!id || !id[0]) return loaded ? 255 : 0;
+	for (int i = 0; i < N; i++) {
+		if (strcmp(seen[i].id, id)) continue;
+		if (!loaded) { seen[i].t0 = 0; return 0; }
+		Uint32 now = SDL_GetTicks();
+		if (!seen[i].t0) seen[i].t0 = now ? now : 1;
+		Uint32 dt = now - seen[i].t0;
+		return dt >= MS ? 255 : (int)(dt * 255 / MS);
+	}
+	if (loaded) return 255;
+	snprintf(seen[next].id, sizeof(seen[next].id), "%s", id);
+	seen[next].t0 = 0;
+	next = (next + 1) % N;
+	return 0;
+}
 
 /* draws the cover into the sz x sz square; returns the drawn rectangle */
 static SDL_Rect cover_or_disc_r(const char *id, int x, int y, int sz, int bottom)
@@ -1644,6 +1687,273 @@ static void cover_reflection(const char *id, SDL_Rect d, int depth, uint8_t alph
 	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
 	SDL_RenderGeometry(R, t, v, 4, idx, 6);
 	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);   /* 3D boxes have transparency */
+}
+
+/* ---- the other carousel styles ---- */
+static void folder_icon(int x, int y, int sz);
+static void disc_badge(entry_t *e, int x, int y, int sz);
+
+/* draws a cover (or the placeholder) centred on cx, cy, fitted into sz x sz: with alpha, a shade (255 = none) and a
+ * tilt in degrees; returns the rectangle it covers before the tilt */
+static SDL_Rect cover_draw_ex(const char *id, float cx, float cy, int sz, int alpha, int shade, float angle)
+{
+	int w = 0, h = 0;
+	SDL_Texture *t = id && id[0] ? (SDL_Texture *)covers_texture(R, id, &w, &h) : NULL;
+	SDL_Rect d = { (int)(cx - sz / 2.0f), (int)(cy - sz / 2.0f), sz, sz };
+	if (alpha < 0) alpha = 0;
+	if (alpha > 255) alpha = 255;
+	int fade = id && id[0] ? cover_fade(id, t && w > 0 && h > 0) : 0;
+	if (t && w > 0 && h > 0) {
+		alpha = alpha * fade / 255;
+		int dw = sz, dh = sz * h / w;
+		if (dh > sz) { dh = sz; dw = sz * w / h; }
+		d.x = (int)(cx - dw / 2.0f); d.y = (int)(cy - dh / 2.0f); d.w = dw; d.h = dh;
+		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureAlphaMod(t, (Uint8)alpha);
+		SDL_SetTextureColorMod(t, (Uint8)shade, (Uint8)shade, (Uint8)shade);
+		SDL_RenderCopyEx(R, t, NULL, &d, angle, NULL, SDL_FLIP_NONE);
+		SDL_SetTextureAlphaMod(t, 255);
+		SDL_SetTextureColorMod(t, 255, 255, 255);
+	} else {
+		int none = cover_none(id);
+		if (shade <= 245 && !none) return d;              /* still loading, off to the side: nothing, it fades in when it arrives */
+		fill(d.x, d.y, d.w, d.h, th(26, 32, 60), (uint8_t)(alpha * 220 / 255));
+		if (!none && covers_status(id) == 1) spinner(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.14f, PS_BLUE);
+		else {
+			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.36f, sz * 0.26f, th(60, 66, 92));
+			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.09f, 3, GREY);
+		}
+	}
+	return d;
+}
+
+/* Cover Flow: the middle cover faces us, the others are turned towards it, in perspective.  The cover is a strip of
+ * quads whose heights follow the distance of each column, with a faded mirror under it. */
+static SDL_Rect car_flow(entry_t *e, float d)
+{
+	const float F = 1000.0f, FLOOR = 492.0f;
+	float ad = fabsf(d), m = ad > 1 ? 1 : ad, sgn = d < 0 ? -1.0f : 1.0f;
+	float phi = -sgn * m * 1.08f;                                   /* about 62 degrees */
+	float w = 320.0f - m * 20.0f;
+	float cx = 640.0f + sgn * (m * 290.0f + (ad > 1 ? ad - 1 : 0) * 58.0f);
+	int alpha = ad > 4.5f ? (int)((5.5f - ad) * 255) : 255, shade = 255 - (int)(m * 70);
+	if (alpha < 0) alpha = 0;
+	const char *id = e->dir ? NULL : ecover(e);
+	int tw = 0, thh = 0;
+	SDL_Texture *t = id && id[0] ? (SDL_Texture *)covers_texture(R, id, &tw, &thh) : NULL;
+	if (e->dir || !t || tw <= 0 || thh <= 0) {
+		if (id && id[0] && !e->dir) cover_fade(id, 0);
+		SDL_Rect r = { (int)(cx - w / 2), (int)(FLOOR - w), (int)w, (int)w };
+		if (ad < 0.5f) {                                            /* the chosen one: flat, with its folder or "no cover" mark */
+			if (e->dir) folder_icon(r.x, r.y, r.w); else cover_or_disc_r(id, r.x, r.y, r.w, 1);
+			return r;
+		}
+		int none = !e->dir && cover_none(id);
+		if (!e->dir && !none) return r;                             /* still loading: nothing, it fades in when it arrives */
+		/* a folder, or a game with no cover: a plain slab turned like the covers, so nothing flat sticks out */
+		float x0 = cx - w / 2 * cosf(phi), x1 = cx + w / 2 * cosf(phi);
+		float f0 = F / (F - w / 2 * sinf(phi)), f1 = F / (F + w / 2 * sinf(phi));
+		SDL_Color sc = e->dir ? th(40, 48, 84) : th(26, 32, 60);
+		sc.r = (Uint8)(sc.r * shade / 255); sc.g = (Uint8)(sc.g * shade / 255); sc.b = (Uint8)(sc.b * shade / 255);
+		sc.a = (Uint8)(alpha * 220 / 255);
+		SDL_Vertex sv[4] = { { { x0, FLOOR - w * f0 }, sc, { 0, 0 } }, { { x1, FLOOR - w * f1 }, sc, { 0, 0 } },
+		                     { { x1, FLOOR }, sc, { 0, 0 } },          { { x0, FLOOR }, sc, { 0, 0 } } };
+		int si[6] = { 0, 1, 2, 0, 2, 3 };
+		SDL_RenderGeometry(R, NULL, sv, 4, si, 6);
+		if (none) {                                                 /* the disc mark, small, on the slab */
+			float fm = (f0 + f1) / 2, mx = (x0 + x1) / 2, my = FLOOR - w * fm / 2, rr = w * fm * 0.3f * fabsf(cosf(phi));
+			ring(mx, my, rr, rr * 0.72f, th(60, 66, 92));
+		}
+		r.x = (int)(x0 < x1 ? x0 : x1); r.w = (int)fabsf(x1 - x0);
+		return r;
+	}
+	alpha = alpha * cover_fade(id, 1) / 255;
+	float fw = w, fh = w * thh / tw;
+	if (fh > w) { fh = w; fw = w * tw / thh; }
+	enum { NC = 24 };
+	SDL_Vertex v[(NC + 1) * 2], rv[(NC + 1) * 2];
+	int idx[NC * 6];
+	float c = cosf(phi), sn = sinf(phi), minx = 1e9f, maxx = -1e9f, topmin = 1e9f;
+	SDL_Color col = { (Uint8)shade, (Uint8)shade, (Uint8)shade, (Uint8)alpha };
+	SDL_Color rt = { (Uint8)shade, (Uint8)shade, (Uint8)shade, (Uint8)(alpha * 90 / 255) }, rb = rt;
+	rb.a = 0;
+	for (int k = 0; k <= NC; k++) {
+		float u = (float)k / NC, lx = (u - 0.5f) * fw;
+		float f = F / (F + lx * sn);                                  /* far columns are smaller */
+		float x = cx + lx * c * f, top = FLOOR - fh * f;
+		if (x < minx) minx = x;
+		if (x > maxx) maxx = x;
+		if (top < topmin) topmin = top;
+		v[k * 2]     = (SDL_Vertex){ { x, top },   col, { u, 0 } };
+		v[k * 2 + 1] = (SDL_Vertex){ { x, FLOOR }, col, { u, 1 } };
+		rv[k * 2]     = (SDL_Vertex){ { x, FLOOR + 2 },                rt, { u, 1 } };
+		rv[k * 2 + 1] = (SDL_Vertex){ { x, FLOOR + 2 + fh * 0.28f * f }, rb, { u, 0.72f } };
+	}
+	for (int k = 0; k < NC; k++) {
+		int a = k * 2, b = a + 2, *q = &idx[k * 6];
+		q[0] = a; q[1] = a + 1; q[2] = b + 1; q[3] = a; q[4] = b + 1; q[5] = b;
+	}
+	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(R, t, v, (NC + 1) * 2, idx, NC * 6);
+	SDL_RenderGeometry(R, t, rv, (NC + 1) * 2, idx, NC * 6);
+	SDL_Rect r = { (int)minx, (int)topmin, (int)(maxx - minx), (int)(FLOOR - topmin) };
+	return r;
+}
+
+/* Wheel: the covers follow a big circle, each tilted along it */
+static SDL_Rect car_wheel(entry_t *e, float d)
+{
+	const float R_ = 1400.0f;
+	float ad = fabsf(d), ang = d * 0.17f;
+	float x = 640.0f + sinf(ang) * R_, y = 318.0f + R_ - cosf(ang) * R_;
+	int sz = (int)(340.0f - (ad > 2.2f ? 2.2f : ad) * 62.0f);
+	int alpha = ad > 3.4f ? (int)((4.2f - ad) / 0.8f * 255) : 255, shade = 255 - (int)((ad > 1 ? 1 : ad) * 55);
+	if (e->dir) {
+		SDL_Rect r = { (int)(x - sz / 2), (int)(y - sz / 2), sz, sz };
+		folder_icon(r.x, r.y, sz);
+		return r;
+	}
+	return cover_draw_ex(ecover(e), x, y, sz, alpha, shade, ang * 57.29578f);
+}
+
+/* Stack: the chosen game on top, the next ones peeking out behind it; the ones passed fly off to the left */
+static SDL_Rect car_stack(entry_t *e, float d)
+{
+	float x, y, sc;
+	int alpha;
+	if (d >= 0) {
+		x = 380.0f + d * 58.0f; y = 318.0f - d * 18.0f; sc = 1.0f - d * 0.07f;
+		alpha = d > 3 ? (int)((1.0f - (d - 3) * 0.5f) * 255) : 255;
+	} else {
+		x = 380.0f + d * 520.0f; y = 318.0f - d * 10.0f; sc = 1.0f - d * 0.02f;
+		alpha = (int)((1.0f + d * 1.5f) * 255);
+	}
+	int sz = (int)(340.0f * sc), shade = 255 - (int)((d > 0 ? (d > 3 ? 3 : d) : 0) * 45);
+	if (e->dir) {
+		SDL_Rect r = { (int)(x - sz / 2), (int)(y - sz / 2), sz, sz };
+		folder_icon(r.x, r.y, sz);
+		return r;
+	}
+	return cover_draw_ex(ecover(e), x, y, sz, alpha, shade, 0);
+}
+
+/* Bar: a row of icons, the chosen one grown, with its name under it */
+static SDL_Rect car_bar(entry_t *e, float d)
+{
+	float ad = fabsf(d);
+	float x = 330.0f + d * 150.0f + (d > 0 ? (d > 1 ? 1 : d) * 100.0f : -(d < -1 ? 1 : -d) * 60.0f);
+	int sz = (int)(130.0f + (ad < 1 ? 1 - ad : 0) * 120.0f);
+	int alpha = d < -1 ? (int)((1.0f + (d + 1.0f) * 1.3f) * 255) : 255, shade = 255 - (int)((ad > 1 ? 1 : ad) * 50);
+	if (e->dir) {
+		SDL_Rect r = { (int)(x - sz / 2), 240 - sz / 2, sz, sz };
+		folder_icon(r.x, r.y, sz);
+		return r;
+	}
+	return cover_draw_ex(ecover(e), x, 240.0f, sz, alpha, shade, 0);
+}
+
+/* Poster: the chosen cover fills the screen behind everything (cropped to 16:9), a little blurred; it is darkened when
+ * drawn.  The blur is nine copies a couple of pixels apart, averaged, made once per cover into a small picture that is
+ * kept for a few games. */
+static SDL_Texture *poster_blur(const char *id)
+{
+	enum { NC = 6, BW = 480, BH = 270 };
+	static struct { char id[48]; SDL_Texture *t; unsigned used; } cache[NC];
+	static unsigned tick;
+	int w = 0, h = 0;
+	SDL_Texture *src = id && id[0] ? (SDL_Texture *)covers_texture(R, id, &w, &h) : NULL;
+	if (!src || w <= 0 || h <= 0) return NULL;
+	int slot = 0;
+	for (int i = 0; i < NC; i++) {
+		if (cache[i].t && !strcmp(cache[i].id, id)) { cache[i].used = ++tick; return cache[i].t; }
+		if (!cache[i].t) slot = i;
+		else if (cache[slot].t && cache[i].used < cache[slot].used) slot = i;
+	}
+	if (!cache[slot].t) {
+		Uint32 fmt = SDL_PIXELFORMAT_RGBA8888;
+		SDL_RendererInfo info;
+		if (SDL_GetRendererInfo(R, &info) == 0 && info.num_texture_formats > 0) fmt = info.texture_formats[0];
+		cache[slot].t = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, BW, BH);
+		if (!cache[slot].t) return NULL;
+		SDL_SetTextureScaleMode(cache[slot].t, SDL_ScaleModeLinear);
+	}
+	SDL_Rect crop = { 0, 0, w, h };                                      /* the middle of the cover, in 16:9 */
+	if (w * 9 > h * 16) { crop.w = h * 16 / 9; crop.x = (w - crop.w) / 2; }
+	else { crop.h = w * 9 / 16; crop.y = (h - crop.h) / 2; }
+	SDL_Texture *prev = SDL_GetRenderTarget(R);
+	SDL_RenderSetLogicalSize(R, 0, 0);
+	SDL_SetRenderTarget(R, cache[slot].t);
+	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
+	SDL_SetRenderDrawColor(R, 0, 0, 0, 255);
+	SDL_RenderClear(R);
+	SDL_SetTextureBlendMode(src, SDL_BLENDMODE_BLEND);
+	for (int k = 0; k < 9; k++) {
+		SDL_Rect dst = { (k % 3 - 1) * 2, (k / 3 - 1) * 2, BW, BH };
+		SDL_SetTextureAlphaMod(src, (Uint8)(255 / (k + 1)));
+		SDL_RenderCopy(R, src, &crop, &dst);
+	}
+	SDL_SetTextureAlphaMod(src, 255);
+	SDL_SetRenderTarget(R, prev);
+	SDL_RenderSetLogicalSize(R, 1280, 720);
+	snprintf(cache[slot].id, sizeof(cache[slot].id), "%s", id);
+	cache[slot].used = ++tick;
+	return cache[slot].t;
+}
+
+/* a quad with a colour at each corner (dark gradients over the poster) */
+static void shade_quad(float x0, float y0, float x1, float y1, SDL_Color c0, SDL_Color c1, SDL_Color c2, SDL_Color c3)
+{
+	SDL_Vertex v[4] = { { { x0, y0 }, c0, { 0, 0 } }, { { x1, y0 }, c1, { 0, 0 } },
+	                    { { x1, y1 }, c2, { 0, 0 } }, { { x0, y1 }, c3, { 0, 0 } } };
+	int ix[6] = { 0, 1, 2, 0, 2, 3 };
+	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(R, NULL, v, 4, ix, 6);
+}
+
+/* drawn before the header, over the normal background; does nothing when the game has no cover (yet) */
+static void poster_backdrop(entry_t *list, int count, grid_t *G)
+{
+	if (count <= 0) return;
+	int i0 = (int)floorf(G->pos);
+	float fr = G->pos - i0;
+	int drew = 0;
+	for (int k = 0; k < 2; k++) {
+		int i = i0 + k;
+		if (i < 0 || i >= count || list[i].dir) continue;
+		const char *cid = ecover(&list[i]);
+		SDL_Texture *b = poster_blur(cid);
+		int fd = cover_fade(cid, b != NULL);
+		if (!b || fd <= 0) continue;
+		SDL_SetTextureBlendMode(b, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureAlphaMod(b, (Uint8)((k ? fr * 255 : 255) * fd / 255));
+		SDL_RenderCopy(R, b, NULL, NULL);
+		SDL_SetTextureAlphaMod(b, 255);
+		drew = 1;
+	}
+	if (!drew) return;
+	SDL_Color dk = th(4, 6, 16);
+	SDL_Color l0 = dk, l1 = dk, r0 = dk, r1 = dk;
+	l0.a = l1.a = 235; r0.a = r1.a = 160;
+	shade_quad(0, 0, 1280, 720, l0, r0, r1, l1);                      /* darker on the left, where the name is */
+	SDL_Color t0 = dk, t1 = dk;
+	t0.a = 0; t1.a = 200;
+	shade_quad(0, 330, 1280, 720, t0, t0, t1, t1);                    /* and at the bottom */
+}
+
+/* Poster: the row of covers at the bottom */
+static SDL_Rect car_poster(entry_t *e, float d)
+{
+	float ad = fabsf(d);
+	int sz = (int)(112.0f + (ad < 1 ? 1 - ad : 0) * 118.0f);
+	float x = 250.0f + d * 140.0f + (d > 0 ? (d > 1 ? 1 : d) * 70.0f : -(d < -1 ? 1 : -d) * 50.0f);
+	int alpha = d < -1 ? (int)((1.0f + (d + 1.0f) * 1.3f) * 255) : 255, shade = 255 - (int)((ad > 1 ? 1 : ad) * 40);
+	if (x < -160 || x > 1440) return (SDL_Rect){ -1000, -1000, 1, 1 };
+	if (e->dir) {
+		SDL_Rect r = { (int)(x - sz / 2), 520 - sz / 2, sz, sz };
+		folder_icon(r.x, r.y, sz);
+		return r;
+	}
+	return cover_draw_ex(ecover(e), x, 520.0f, sz, alpha, shade, 0);
 }
 
 static void entry_name(entry_t *e, const char *label, char *out, size_t n)
@@ -1791,6 +2101,7 @@ static int in_rect(SDL_Rect r, int x, int y)
 static int carousel_run(grid_t *G, entry_t *list, const char **labels, int count, const char *dir)
 {
 	const int CX = 640, CY = 318, BIG = 340;
+	const int style = cfg.view;          /* the carousel, or one of its other styles */
 	int tapped = -1;
 	/* arrows on both sides while a Wii Remote is there (like USB Loader GX):
 	 * press to go one game, hold to go on, faster after a while */
@@ -1812,7 +2123,7 @@ static int carousel_run(grid_t *G, entry_t *list, const char **labels, int count
 			if (held >= 450 && now - lastStep >= every) { step = 1; lastStep = now; }
 		}
 		if (step) {
-			int ns = G->sel + arrowDir;
+			int ns = G->sel + arrowDir * (style == VIEW_DOUBLE ? 2 : 1);
 			if (ns >= 0 && ns < count) { G->sel = ns; sfx_play(SFX_MOVE); }
 		}
 	} else {
@@ -1820,16 +2131,19 @@ static int carousel_run(grid_t *G, entry_t *list, const char **labels, int count
 	}
 	if (wiiOn && T.tapped && (in_rect(aL, T.tx, T.ty) || in_rect(aR, T.tx, T.ty))) T.tapped = 0;
 	if (T.down && T.dragging && !arrowDir && T.sy >= GRID_Y && T.sy < 560) {
-		G->pos -= T.dx / 230.0f;
+		G->pos -= T.dx / (style == VIEW_DOUBLE ? 120.0f : 230.0f);
 		if (G->pos < 0) G->pos = 0;
 		if (G->pos > count - 1) G->pos = count - 1;
-		G->sel = (int)(G->pos + 0.5f);
+		if (style == VIEW_DOUBLE) G->sel = clampi(2 * (int)(G->pos / 2 + 0.5f) + (G->sel & 1), 0, count - 1);
+		else G->sel = (int)(G->pos + 0.5f);
 	} else {
-		G->pos += (G->sel - G->pos) * 0.22f;
-		if (fabsf(G->sel - G->pos) < 0.002f) G->pos = G->sel;
+		/* two rows: the position follows the column of the chosen game */
+		float tgt = style == VIEW_DOUBLE ? (float)((G->sel >> 1) * 2) : (float)G->sel;
+		G->pos += (tgt - G->pos) * 0.22f;
+		if (fabsf(tgt - G->pos) < 0.002f) G->pos = tgt;
 	}
 	/* detect IDs around the middle, nearest first */
-	for (int k = 0; k <= 4; k++) {
+	for (int k = 0; k <= (style == VIEW_DOUBLE ? 8 : 4); k++) {
 		int done = 0;
 		for (int sgn = 1; sgn >= -1; sgn -= 2) {
 			int i = G->sel + k * sgn;
@@ -1844,30 +2158,37 @@ static int carousel_run(grid_t *G, entry_t *list, const char **labels, int count
 
 	/* draw far covers first so the middle one is on top */
 	int lo = (int)G->pos - 5, hi = (int)G->pos + 6;
-	for (int ring_ = 6; ring_ >= 0; ring_--) {
+	for (int ring_ = style == VIEW_DOUBLE ? -1 : 6; ring_ >= 0; ring_--) {
 		for (int i = lo; i <= hi; i++) {
 			if (i < 0 || i >= count) continue;
 			float d = i - G->pos, ad = fabsf(d);
 			if ((int)(ad + 0.5f) != ring_) continue;
-			float sc = 1.0f - 0.24f * (ad > 2.5f ? 2.5f : ad);
-			int sz = (int)(BIG * sc);
-			float off = d * 150.0f + (d > 1 ? 1 : d < -1 ? -1 : d) * 175.0f;
-			int x = (int)(CX + off) - sz / 2, y = CY - sz / 2 + (int)(ad * 10);
-			if (x > 1280 || x + sz < 0) continue;
 			entry_t *e = &list[i];
 			SDL_Rect d2;
-			if (e->dir) { folder_icon(x, y, sz); d2 = (SDL_Rect){ x, y, sz, sz }; }
+			if (style == VIEW_FLOW) d2 = car_flow(e, d);
+			else if (style == VIEW_WHEEL) d2 = car_wheel(e, d);
+			else if (style == VIEW_STACK) d2 = car_stack(e, d);
+			else if (style == VIEW_BAR) d2 = car_bar(e, d);
+			else if (style == VIEW_POSTER) d2 = car_poster(e, d);
 			else {
-				d2 = cover_or_disc_r(ecover(e), x, y, sz, 1);
-				cover_reflection(ecover(e), d2, sz / 4, (uint8_t)(ad < 1 ? 110 - ad * 60 : 50));
-				disc_badge(e, x, y, sz);
+				float sc = 1.0f - 0.24f * (ad > 2.5f ? 2.5f : ad);
+				int sz = (int)(BIG * sc);
+				float off = d * 150.0f + (d > 1 ? 1 : d < -1 ? -1 : d) * 175.0f;
+				int x = (int)(CX + off) - sz / 2, y = CY - sz / 2 + (int)(ad * 10);
+				if (x > 1280 || x + sz < 0) continue;
+				if (e->dir) { folder_icon(x, y, sz); d2 = (SDL_Rect){ x, y, sz, sz }; }
+				else {
+					d2 = cover_or_disc_r(ecover(e), x, y, sz, 1);
+					cover_reflection(ecover(e), d2, sz / 4, (uint8_t)(ad < 1 ? 110 - ad * 60 : 50));
+					disc_badge(e, x, y, sz);
+				}
+				if (ad > 0.05f) {   /* dim the side covers */
+					int a = (int)(ad * 110); if (a > 170) a = 170;
+					fill(d2.x, d2.y, d2.w, d2.h, th(4, 6, 16), (uint8_t)a);
+				}
 			}
-			if (ad > 0.05f) {   /* dim the side covers */
-				int a = (int)(ad * 110); if (a > 170) a = 170;
-				fill(d2.x, d2.y, d2.w, d2.h, th(4, 6, 16), (uint8_t)a);
-			} else {
-				if (!cfg.cover3d) outline(d2.x - 3, d2.y - 3, d2.w + 6, d2.h + 6, th(0, 140, 220), 255, 3);
-			}
+			if (style != VIEW_CAROUSEL && !e->dir && ad < 0.5f) disc_badge(e, d2.x, d2.y, d2.w);
+			if (ad <= 0.05f && !cfg.cover3d) outline(d2.x - 3, d2.y - 3, d2.w + 6, d2.h + 6, th(0, 140, 220), 255, 3);
 			if (P.valid && P.y >= GRID_Y && P.y < 560 && in_rect(d2, P.x, P.y)) ptrOnItem = 1;
 			if (T.tapped && T.ty >= GRID_Y && T.ty < 560 &&
 			    T.tx >= d2.x && T.tx < d2.x + d2.w && T.ty >= d2.y && T.ty < d2.y + d2.h) {
@@ -1877,13 +2198,48 @@ static int carousel_run(grid_t *G, entry_t *list, const char **labels, int count
 		}
 	}
 
+	if (style == VIEW_DOUBLE) {
+		/* two rows, one game above the other in each column (even above, odd below); the chosen one grows */
+		const float pc = G->pos / 2.0f;
+		for (int pass = 0; pass < 2; pass++) {
+			for (int col = (int)floorf(pc) - 4; col <= (int)floorf(pc) + 5; col++) {
+				for (int row = 0; row < 2; row++) {
+					int i = col * 2 + row;
+					if (i < 0 || i >= count) continue;
+					float hl = row == (G->sel & 1) ? 1.0f - fabsf(col - pc) : 0.0f;
+					if (hl < 0) hl = 0;
+					if ((hl > 0.01f) != (pass == 1)) continue;
+					float cx = 640.0f + (col - pc) * 240.0f + row * 120.0f, cy = row ? 455.0f : 245.0f;
+					int sz = 180 + (int)(hl * 54);
+					entry_t *e = &list[i];
+					SDL_Rect d2;
+					if (e->dir) { d2 = (SDL_Rect){ (int)(cx - sz / 2), (int)(cy - sz / 2), sz, sz }; folder_icon(d2.x, d2.y, sz); }
+					else {
+						d2 = cover_draw_ex(ecover(e), cx, cy, sz, 255, 255 - (int)((1.0f - hl) * 35), 0);
+						disc_badge(e, d2.x, d2.y, d2.w);
+					}
+					if (i == G->sel && !cfg.cover3d) outline(d2.x - 3, d2.y - 3, d2.w + 6, d2.h + 6, th(0, 140, 220), 255, 3);
+					if (P.valid && P.y >= GRID_Y && P.y < 585 && in_rect(d2, P.x, P.y)) ptrOnItem = 1;
+					if (T.tapped && T.ty >= GRID_Y && T.ty < 585 &&
+					    T.tx >= d2.x && T.tx < d2.x + d2.w && T.ty >= d2.y && T.ty < d2.y + d2.h) {
+						if (i == G->sel) tapped = i;
+						else G->sel = i;
+					}
+				}
+			}
+		}
+	}
+
 	/* name and details of the middle game */
 	if (G->sel < count) {
 		char full[272], nm[64], info[128];
 		entry_t *e = &list[G->sel];
 		entry_name(e, labels[G->sel], full, sizeof(full));
-		fit_text(fontTitle, full, 1160, nm, sizeof(nm));
-		text(fontTitle, CX, 590, nm, WHITE, 1);
+		/* where the name and details go: under the covers, beside the stack, or under the chosen icon of the bar */
+		const int stack = style == VIEW_STACK, poster = style == VIEW_POSTER, side = stack || poster, bar = style == VIEW_BAR;
+		const int nx = stack ? 780 : poster ? 80 : bar ? 210 : CX, ny = stack ? 240 : poster ? 200 : bar ? 400 : 590, align = side || bar ? 0 : 1;
+		fit_text(fontTitle, full, stack ? 440 : poster ? 760 : bar ? 800 : 1160, nm, sizeof(nm));
+		text(fontTitle, nx, ny, nm, WHITE, align);
 		if (e->dir) snprintf(info, sizeof(info), "%s", tr("Folder"));
 		else if (e->discs > 1) snprintf(info, sizeof(info), tr("%s%s%d discs"), e->id, e->id[0] ? "   " : "", e->discs);
 		else snprintf(info, sizeof(info), "%s", e->id);
@@ -1898,7 +2254,14 @@ static int carousel_run(grid_t *G, entry_t *list, const char **labels, int count
 			snprintf(pos, sizeof(pos), "%d / %d", G->sel + 1, count);
 			text(fontSmall, 1240, 116, pos, GREY, 2);
 		}
-		text(fontSmall, CX, 634, info, GREY, 1);
+		text(fontSmall, nx, ny + (side || bar ? 46 : 44), info, GREY, align);
+		if (side && !e->dir) {                                   /* the Play button of the stack and the poster */
+			SDL_Rect pb = { nx, ny + 100, 200, 52 };
+			rrect(pb.x, pb.y, pb.w, pb.h, 26, th(0, 140, 220), 255);
+			text(fontItem, pb.x + pb.w / 2, pb.y + pb.h / 2, "Play", WHITE, 1);
+			if (P.valid && in_rect(pb, P.x, P.y)) ptrOnItem = 1;
+			if (T.tapped && in_rect(pb, T.tx, T.ty)) { tapped = G->sel; T.tapped = 0; }
+		}
 	}
 	if (wiiOn) {
 		for (int side = 0; side < 2; side++) {
@@ -2361,7 +2724,7 @@ rescan:
 
 	for (;;) {
 		if (cfg.view == VIEW_SHELF) cfg.view = VIEW_CAROUSEL;
-		int useCar  = !pickDir && cfg.view == VIEW_CAROUSEL;
+		int useCar  = !pickDir && is_carousel_view(cfg.view);
 		int useGrid = !pickDir && cfg.view != VIEW_LIST && !useCar;
 		int cols = grid_style()->cols;
 		if (wiiu_quit) break;
@@ -2369,7 +2732,15 @@ rescan:
 		uint32_t b = poll_buttons();
 		int activate = -1;
 		if (count) {
-			if (useCar) {
+			if (useCar && cfg.view == VIEW_DOUBLE) {   /* two rows: left / right go by columns, up / down change the row */
+				if (b & WIIU_BTN_LEFT)  G.sel = clampi(G.sel - 2, 0, count - 1);
+				if (b & WIIU_BTN_RIGHT) G.sel = clampi(G.sel + 2, 0, count - 1);
+				if ((b & WIIU_BTN_UP) && (G.sel & 1)) G.sel--;
+				if ((b & WIIU_BTN_DOWN) && !(G.sel & 1) && G.sel + 1 < count) G.sel++;
+				if (b & WIIU_BTN_L) G.sel = clampi(G.sel - 6, 0, count - 1);
+				if (b & WIIU_BTN_R) G.sel = clampi(G.sel + 6, 0, count - 1);
+				if (b & WIIU_BTN_A) activate = G.sel;
+			} else if (useCar) {
 				if (b & (WIIU_BTN_LEFT | WIIU_BTN_UP))    G.sel = clampi(G.sel - 1, 0, count - 1);
 				if (b & (WIIU_BTN_RIGHT | WIIU_BTN_DOWN)) G.sel = clampi(G.sel + 1, 0, count - 1);
 				if (b & WIIU_BTN_L) G.sel = clampi(G.sel - 5, 0, count - 1);
@@ -2450,6 +2821,7 @@ rescan:
 		}
 
 		draw_background();
+		if (useCar && count && cfg.view == VIEW_POSTER) poster_backdrop(list, count, &G);
 		int back = draw_header(title, 1);
 		{
 			char shown[300];
@@ -2737,7 +3109,7 @@ static void settings(void)
 		"The folder with your games on the SD card.",
 		"The folder with your games on the USB drive.",
 		"The folder with your games on the second USB drive. Left: stop using it. A: choose the folder.",
-		"How the games are shown: carousel, grid, compact grid or list.",
+		"How the games are shown: carousel (7 styles), grid, compact grid or list.",
 		"2D front covers or 3D boxes.",
 		"Downloads the cover of every game in the games folder now.",
 		"Saves where you stop when leaving a game and offers to continue there.",
