@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.0
 
 ### Added
 - **Light gun for player 2**: Settings > Player 2 controller now offers GunCon and Justifier. Player 2
