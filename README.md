@@ -146,9 +146,6 @@ Settings → Button mapping.
 - **Translation patches**: put `<game file name>.ppf` (or `<GAME-ID>.ppf`) in
   `WiiUStation/patches` or next to the game, and it is applied when the game
   starts.
-- **Widescreen**: Settings → Widescreen (16:9) turns on the game's
-  widescreen code from its `.cht` file (a cheat named "widescreen" or "16:9")
-  and shows the picture in 16:9.
 - **Light gun by motion**: with GunCon or Justifier, "Aim with GamePad
   motion" aims by turning the GamePad (L re-centres, ZR shoots).
 - **Wii Remote light gun**: with GunCon or Justifier games, point a Wii

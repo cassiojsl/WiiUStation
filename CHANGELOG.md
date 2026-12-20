@@ -10,7 +10,7 @@
 - **Adjust picture...** (in a game's menu, under Screen): **Zoom** (50% to 200%), **Picture width**
   and **Picture height** (50% to 200%) and **Move the picture** (left / right, up / down). Each
   option opens with the game on the screen, so you see the change as you make it. It is saved per
-  game, works with Widescreen, Y puts an option back to normal and holding left / right makes the
+  game, Y puts an option back to normal and holding left / right makes the
   step bigger. A bezel image stays in place and only grows with a zoom above 100%.
 - **4:3 Zoom**, a new Aspect: 4:3 with the zoom at 110%. It takes the place of Auto zoom, so games
   that used Auto zoom now open in 4:3 Zoom.

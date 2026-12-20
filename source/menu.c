@@ -3079,7 +3079,7 @@ static void settings(void)
 {
 	if (usbfs_count() < 2) usbfs_mount();      /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_GAMESUSB2, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
-	       S_ASPECT, S_ADJ, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_PADSLEEP, S_AIMX, S_AIMY,
+	       S_ASPECT, S_ADJ, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_PADSLEEP, S_AIMX, S_AIMY,
 	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV,
 #ifdef WIIU_DEV
 	       S_DEV,
@@ -3088,7 +3088,7 @@ static void settings(void)
 	static const char *allLabels[S_COUNT] = {
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "USB 2 games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
 		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen", "Adjust picture...",
-		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
+		"Picture", "Border", "Background colour", "Background style", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
 		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Controller auto-off", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
 		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...",
 #ifdef WIIU_DEV
@@ -3126,7 +3126,6 @@ static void settings(void)
 		"What fills the sides of the screen: a blurred copy of the game, a frame or your own image.",
 		"Colour of the background behind the picture (Solid frame).",
 		"Solid: one colour. Gradient: fades from that colour to a darker shade at the bottom.",
-		"Shows the game in 16:9 using its widescreen cheat, when it has one.",
 		"Dark lines between the rows, like an old TV.",
 		"The colour pattern of a CRT TV's screen.",
 		"Curved CRT glass, an LCD grid or a soft glow over the picture.",
@@ -3307,7 +3306,6 @@ static void settings(void)
 			case S_HIRES:  values[k] = cfg.hires_fast == 0 ? "Off" : cfg.hires_fast == 1 ? "Auto" : "Always"; break;
 			case S_PAD:    values[k] = pad_type_name(cfg.analog); break;
 			case S_PAD2:   values[k] = pad_type_name(cfg.analog2); break;
-			case S_WIDE:   values[k] = cfg.widescreen ? "On" : "Off"; break;
 			case S_AIMX: snprintf(aimxs, sizeof(aimxs), "%+d", cfg.aimx); values[k] = aimxs; break;
 			case S_AIMY: snprintf(aimys, sizeof(aimys), "%+d", cfg.aimy); values[k] = aimys; break;
 			case S_GYRO:   values[k] = cfg.gyroaim ? "On" : "Off"; break;
@@ -3331,7 +3329,7 @@ static void settings(void)
 		/* the picture options of a running game: A (or a tap) on one opens
 		 * them over the game itself, full screen, so every change is seen as
 		 * it happens; B goes back to the list */
-#define IS_PIC(r) ((r) == S_ASPECT || (r) == S_FILTER || (r) == S_BEZEL || (r) == S_BGCOLOR || (r) == S_BGGRAD || (r) == S_WIDE || \
+#define IS_PIC(r) ((r) == S_ASPECT || (r) == S_FILTER || (r) == S_BEZEL || (r) == S_BGCOLOR || (r) == S_BGGRAD || \
                    (r) == S_SCAN || (r) == S_CRT || (r) == S_FX || (r) == S_DITHER)
 		if (picMode && !(loaded && n && IS_PIC(map[L.sel]))) picMode = 0;
 		if (b & (WIIU_BTN_UP | WIIU_BTN_DOWN)) {
@@ -3496,10 +3494,6 @@ static void settings(void)
 				status("Player 2 light gun: aimed by player 2's Wii Remote (sensor bar), not on a multitap.");
 			break;
 		}
-		case S_WIDE:
-			cfg.widescreen = !cfg.widescreen;
-			if (cfg.widescreen) status("Uses the game's widescreen code from its .cht file (a cheat named widescreen or 16:9).");
-			break;
 		case S_GYRO:
 			cfg.gyroaim = !cfg.gyroaim;
 			if (cfg.gyroaim) status("GunCon / Justifier: turn the GamePad to aim, L re-centres, ZR shoots.");
