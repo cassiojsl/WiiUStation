@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **Light gun for player 2**: Settings > Player 2 controller now offers GunCon and Justifier. Player 2
+  aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons
+  from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
+  Wii Remote. Not available on a multitap.
+
 ### Changed
 - **Auto zoom is gone: Screen now has manual zoom, stretch and position.** The automatic measuring
   of the black bars could cut titles drawn inside them (RE3 "Uptown") or lock on the wrong picture.
@@ -9,8 +15,8 @@
   (50% to 200%, from the centre), **Picture width** and **Picture height** (50% to 200%) and
   **Move the picture** (left / right, up / down, steps of 4 px). They are seen live over the game,
   saved per game, Y puts the selected one back to normal and holding left / right makes the step
-  bigger. Each option opens with the game on the screen. It also works with Widescreen. The picture can be moved at any zoom, at least 160 px
-  each way, and further when the zoom has more to show (at 200%: 320 px sideways, 360 px up / down).
+  bigger. Each option opens with the game on the screen. It also works with Widescreen. The picture
+  can be moved at any zoom, at least 160 px each way, and further when the zoom has more to show (at 200%: 320 px sideways, 360 px up / down).
   A bezel image never moves or stretches; it only grows with a zoom above 100% (below 100% it keeps
   its size and the picture gets smaller inside it).
 - **4:3 Zoom** is a new Aspect: 4:3 with the zoom locked at 110%. Changing the zoom afterwards turns
