@@ -1704,9 +1704,23 @@ static SDL_Rect car_flow(entry_t *e, float d)
 	const char *id = e->dir ? NULL : ecover(e);
 	int tw = 0, thh = 0;
 	SDL_Texture *t = id && id[0] ? (SDL_Texture *)covers_texture(R, id, &tw, &thh) : NULL;
-	if (e->dir || !t || tw <= 0 || thh <= 0) {                      /* no picture to bend: flat */
+	if (e->dir || !t || tw <= 0 || thh <= 0) {
 		SDL_Rect r = { (int)(cx - w / 2), (int)(FLOOR - w), (int)w, (int)w };
-		if (e->dir) folder_icon(r.x, r.y, r.w); else cover_or_disc_r(id, r.x, r.y, r.w, 1);
+		if (ad < 0.5f) {                                            /* the chosen one: flat, with its folder or "no cover" mark */
+			if (e->dir) folder_icon(r.x, r.y, r.w); else cover_or_disc_r(id, r.x, r.y, r.w, 1);
+			return r;
+		}
+		/* the others (no cover yet, or a folder): a plain slab turned like the covers, so nothing flat sticks out */
+		float x0 = cx - w / 2 * cosf(phi), x1 = cx + w / 2 * cosf(phi);
+		float f0 = F / (F - w / 2 * sinf(phi)), f1 = F / (F + w / 2 * sinf(phi));
+		SDL_Color sc = e->dir ? th(40, 48, 84) : th(26, 32, 60);
+		sc.r = (Uint8)(sc.r * shade / 255); sc.g = (Uint8)(sc.g * shade / 255); sc.b = (Uint8)(sc.b * shade / 255);
+		sc.a = (Uint8)(alpha * 220 / 255);
+		SDL_Vertex sv[4] = { { { x0, FLOOR - w * f0 }, sc, { 0, 0 } }, { { x1, FLOOR - w * f1 }, sc, { 0, 0 } },
+		                     { { x1, FLOOR }, sc, { 0, 0 } },          { { x0, FLOOR }, sc, { 0, 0 } } };
+		int si[6] = { 0, 1, 2, 0, 2, 3 };
+		SDL_RenderGeometry(R, NULL, sv, 4, si, 6);
+		r.x = (int)(x0 < x1 ? x0 : x1); r.w = (int)fabsf(x1 - x0);
 		return r;
 	}
 	float fw = w, fh = w * thh / tw;
