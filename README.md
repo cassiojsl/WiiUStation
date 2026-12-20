@@ -68,7 +68,7 @@ Settings → Button mapping.
   Remote is connected and in use.
 - The menu is built for touch. A single tap opens an item and dragging
   scrolls. In the settings, tap the ◀ ▶ arrows to change a value. **X**
-  changes the game browser view: Carousel, Grid, Compact grid or List.
+  changes the game browser view: Carousel (in 7 styles: Carousel, Cover Flow, Wheel, Stack, Bar, Two rows and Poster), Grid, Compact grid or List.
 
 ## Features
 
