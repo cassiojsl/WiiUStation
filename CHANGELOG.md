@@ -31,7 +31,7 @@
 ### Fixed
 - A USB drive that is not FAT32 (for example one formatted by the Wii U) is now opened once and then
   left alone, instead of being read again every time the menu opens.
-- Fixed some Settings rows showing the name of the next row.
+- Some Settings rows showed the name of the next row.
 - Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was
   saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads,
   Circle and Cross are the gun's A and B, Start is Start (the default layout keeps B to shoot and
