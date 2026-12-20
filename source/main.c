@@ -167,7 +167,7 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "bezel_bg",   &cfg.bezel_bg,   0, 24 },
 	{ "bezel_grad", &cfg.bezel_grad, 0, 1 },
 	{ "bg_anim",    &cfg.bg_anim,    0, 5 },
-	{ "view",       &cfg.view,       0, 8 },
+	{ "view",       &cfg.view,       0, 10 },
 	{ "cover3d",    &cfg.cover3d,    0, 1 },
 	{ "sort",       &cfg.sort,       0, 2 },
 	{ "regionf",    &cfg.regionf,    0, 4 + 64 },
