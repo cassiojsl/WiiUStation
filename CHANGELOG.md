@@ -10,17 +10,12 @@
 - **Adjust picture...** (in a game's menu, under Screen): **Zoom** (50% to 200%), **Picture width**
   and **Picture height** (50% to 200%) and **Move the picture** (left / right, up / down). Each
   option opens with the game on the screen, so you see the change as you make it. It is saved per
-  game, Y puts an option back to normal and holding left / right makes the
-  step bigger. A bezel image stays in place and only grows with a zoom above 100%.
+  game, Y puts an option back to normal and holding left / right makes the step
+  bigger. A bezel image stays in place and only grows with a zoom above 100%.
 - **4:3 Zoom**, a new Aspect: 4:3 with the zoom at 110%. It takes the place of Auto zoom, so games
   that used Auto zoom now open in 4:3 Zoom.
 - **Six new ways to show the games**, next to the carousel (Settings > View, or X in the games list):
-  **Cover Flow** (the covers beside the chosen one are turned towards it, with a reflection),
-  **Wheel** (the covers follow a big circle), **Stack** (the chosen game on top of a stack, with its
-  name, details and a Play button beside it), **Bar** (a row of icons, the chosen one bigger),
-  **Poster** (the chosen cover, blurred, fills the screen behind a row of covers and the game's name)
-  and **Two rows** (two rows of covers; left / right go by columns and up / down change the row).
-  They move and are chosen like the carousel.
+  Cover Flow, Wheel, Stack, Bar, Poster and Two rows.
 - **log.txt now lists the cheats**: when a game opens, each of its cheats with its name, on / off and
   the start of its code, and a line whenever one is turned on or off.
 
