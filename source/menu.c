@@ -1604,6 +1604,29 @@ typedef struct {
 	int lastSel;       /* the selection of the previous frame (the grid follows it only when it changes) */
 } grid_t;
 
+/* A cover that was not there yet when first drawn is not drawn at all; when it arrives it fades in (0..255).  A cover
+ * that was already there is shown at once.  Remembers the last 128 covers it saw missing. */
+static int cover_fade(const char *id, int loaded)
+{
+	enum { N = 128, MS = 350 };
+	static struct { char id[48]; Uint32 t0; } seen[N];
+	static int next;
+	if (!id || !id[0]) return loaded ? 255 : 0;
+	for (int i = 0; i < N; i++) {
+		if (strcmp(seen[i].id, id)) continue;
+		if (!loaded) { seen[i].t0 = 0; return 0; }
+		Uint32 now = SDL_GetTicks();
+		if (!seen[i].t0) seen[i].t0 = now ? now : 1;
+		Uint32 dt = now - seen[i].t0;
+		return dt >= MS ? 255 : (int)(dt * 255 / MS);
+	}
+	if (loaded) return 255;
+	snprintf(seen[next].id, sizeof(seen[next].id), "%s", id);
+	seen[next].t0 = 0;
+	next = (next + 1) % N;
+	return 0;
+}
+
 /* draws the cover into the sz x sz square; returns the drawn rectangle */
 static SDL_Rect cover_or_disc_r(const char *id, int x, int y, int sz, int bottom)
 {
@@ -1671,7 +1694,9 @@ static SDL_Rect cover_draw_ex(const char *id, float cx, float cy, int sz, int al
 	SDL_Rect d = { (int)(cx - sz / 2.0f), (int)(cy - sz / 2.0f), sz, sz };
 	if (alpha < 0) alpha = 0;
 	if (alpha > 255) alpha = 255;
+	int fade = id && id[0] ? cover_fade(id, t && w > 0 && h > 0) : 0;
 	if (t && w > 0 && h > 0) {
+		alpha = alpha * fade / 255;
 		int dw = sz, dh = sz * h / w;
 		if (dh > sz) { dh = sz; dw = sz * w / h; }
 		d.x = (int)(cx - dw / 2.0f); d.y = (int)(cy - dh / 2.0f); d.w = dw; d.h = dh;
@@ -1682,9 +1707,9 @@ static SDL_Rect cover_draw_ex(const char *id, float cx, float cy, int sz, int al
 		SDL_SetTextureAlphaMod(t, 255);
 		SDL_SetTextureColorMod(t, 255, 255, 255);
 	} else {
+		if (shade <= 245) return d;                       /* not there yet, off to the side: nothing, it fades in when it arrives */
 		fill(d.x, d.y, d.w, d.h, th(26, 32, 60), (uint8_t)(alpha * 220 / 255));
-		if (shade <= 245) { /* a cover that is not there yet, off to the side: a plain card, the disc / spinner is for the chosen one only */ }
-		else if (covers_status(id) == 1) spinner(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.14f, PS_BLUE);
+		if (covers_status(id) == 1) spinner(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.14f, PS_BLUE);
 		else {
 			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.36f, sz * 0.26f, th(60, 66, 92));
 			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.09f, 3, GREY);
@@ -1708,12 +1733,14 @@ static SDL_Rect car_flow(entry_t *e, float d)
 	int tw = 0, thh = 0;
 	SDL_Texture *t = id && id[0] ? (SDL_Texture *)covers_texture(R, id, &tw, &thh) : NULL;
 	if (e->dir || !t || tw <= 0 || thh <= 0) {
+		if (id && id[0] && !e->dir) cover_fade(id, 0);
 		SDL_Rect r = { (int)(cx - w / 2), (int)(FLOOR - w), (int)w, (int)w };
 		if (ad < 0.5f) {                                            /* the chosen one: flat, with its folder or "no cover" mark */
 			if (e->dir) folder_icon(r.x, r.y, r.w); else cover_or_disc_r(id, r.x, r.y, r.w, 1);
 			return r;
 		}
-		/* the others (no cover yet, or a folder): a plain slab turned like the covers, so nothing flat sticks out */
+		if (!e->dir) return r;                                      /* no cover yet: nothing, it fades in when it arrives */
+		/* a folder: a plain slab turned like the covers, so nothing flat sticks out */
 		float x0 = cx - w / 2 * cosf(phi), x1 = cx + w / 2 * cosf(phi);
 		float f0 = F / (F - w / 2 * sinf(phi)), f1 = F / (F + w / 2 * sinf(phi));
 		SDL_Color sc = e->dir ? th(40, 48, 84) : th(26, 32, 60);
@@ -1726,6 +1753,7 @@ static SDL_Rect car_flow(entry_t *e, float d)
 		r.x = (int)(x0 < x1 ? x0 : x1); r.w = (int)fabsf(x1 - x0);
 		return r;
 	}
+	alpha = alpha * cover_fade(id, 1) / 255;
 	float fw = w, fh = w * thh / tw;
 	if (fh > w) { fh = w; fw = w * tw / thh; }
 	enum { NC = 24 };
@@ -1878,10 +1906,12 @@ static void poster_backdrop(entry_t *list, int count, grid_t *G)
 	for (int k = 0; k < 2; k++) {
 		int i = i0 + k;
 		if (i < 0 || i >= count || list[i].dir) continue;
-		SDL_Texture *b = poster_blur(ecover(&list[i]));
-		if (!b) continue;
+		const char *cid = ecover(&list[i]);
+		SDL_Texture *b = poster_blur(cid);
+		int fd = cover_fade(cid, b != NULL);
+		if (!b || fd <= 0) continue;
 		SDL_SetTextureBlendMode(b, SDL_BLENDMODE_BLEND);
-		SDL_SetTextureAlphaMod(b, (Uint8)(k ? fr * 255 : 255));
+		SDL_SetTextureAlphaMod(b, (Uint8)((k ? fr * 255 : 255) * fd / 255));
 		SDL_RenderCopy(R, b, NULL, NULL);
 		SDL_SetTextureAlphaMod(b, 255);
 		drew = 1;
