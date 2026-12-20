@@ -1683,7 +1683,8 @@ static SDL_Rect cover_draw_ex(const char *id, float cx, float cy, int sz, int al
 		SDL_SetTextureColorMod(t, 255, 255, 255);
 	} else {
 		fill(d.x, d.y, d.w, d.h, th(26, 32, 60), (uint8_t)(alpha * 220 / 255));
-		if (covers_status(id) == 1) spinner(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.14f, PS_BLUE);
+		if (shade <= 245) { /* a cover that is not there yet, off to the side: a plain card, the disc / spinner is for the chosen one only */ }
+		else if (covers_status(id) == 1) spinner(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.14f, PS_BLUE);
 		else {
 			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.36f, sz * 0.26f, th(60, 66, 92));
 			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.09f, 3, GREY);
