@@ -1606,6 +1606,14 @@ typedef struct {
 
 /* A cover that was not there yet when first drawn is not drawn at all; when it arrives it fades in (0..255).  A cover
  * that was already there is shown at once.  Remembers the last 128 covers it saw missing. */
+/* the game has no cover at all (none online, or no id): it keeps the disc mark, unlike one that is only loading */
+static int cover_none(const char *id)
+{
+	if (!id || !id[0]) return 1;
+	if (id[0] == '@') return covers_status(id) == 0;
+	return covers_missing(id);
+}
+
 static int cover_fade(const char *id, int loaded)
 {
 	enum { N = 128, MS = 350 };
@@ -1707,9 +1715,10 @@ static SDL_Rect cover_draw_ex(const char *id, float cx, float cy, int sz, int al
 		SDL_SetTextureAlphaMod(t, 255);
 		SDL_SetTextureColorMod(t, 255, 255, 255);
 	} else {
-		if (shade <= 245) return d;                       /* not there yet, off to the side: nothing, it fades in when it arrives */
+		int none = cover_none(id);
+		if (shade <= 245 && !none) return d;              /* still loading, off to the side: nothing, it fades in when it arrives */
 		fill(d.x, d.y, d.w, d.h, th(26, 32, 60), (uint8_t)(alpha * 220 / 255));
-		if (covers_status(id) == 1) spinner(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.14f, PS_BLUE);
+		if (!none && covers_status(id) == 1) spinner(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.14f, PS_BLUE);
 		else {
 			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.36f, sz * 0.26f, th(60, 66, 92));
 			ring(d.x + sz / 2.0f, d.y + sz / 2.0f, sz * 0.09f, 3, GREY);
@@ -1739,8 +1748,9 @@ static SDL_Rect car_flow(entry_t *e, float d)
 			if (e->dir) folder_icon(r.x, r.y, r.w); else cover_or_disc_r(id, r.x, r.y, r.w, 1);
 			return r;
 		}
-		if (!e->dir) return r;                                      /* no cover yet: nothing, it fades in when it arrives */
-		/* a folder: a plain slab turned like the covers, so nothing flat sticks out */
+		int none = !e->dir && cover_none(id);
+		if (!e->dir && !none) return r;                             /* still loading: nothing, it fades in when it arrives */
+		/* a folder, or a game with no cover: a plain slab turned like the covers, so nothing flat sticks out */
 		float x0 = cx - w / 2 * cosf(phi), x1 = cx + w / 2 * cosf(phi);
 		float f0 = F / (F - w / 2 * sinf(phi)), f1 = F / (F + w / 2 * sinf(phi));
 		SDL_Color sc = e->dir ? th(40, 48, 84) : th(26, 32, 60);
@@ -1750,6 +1760,10 @@ static SDL_Rect car_flow(entry_t *e, float d)
 		                     { { x1, FLOOR }, sc, { 0, 0 } },          { { x0, FLOOR }, sc, { 0, 0 } } };
 		int si[6] = { 0, 1, 2, 0, 2, 3 };
 		SDL_RenderGeometry(R, NULL, sv, 4, si, 6);
+		if (none) {                                                 /* the disc mark, small, on the slab */
+			float fm = (f0 + f1) / 2, mx = (x0 + x1) / 2, my = FLOOR - w * fm / 2, rr = w * fm * 0.3f * fabsf(cosf(phi));
+			ring(mx, my, rr, rr * 0.72f, th(60, 66, 92));
+		}
 		r.x = (int)(x0 < x1 ? x0 : x1); r.w = (int)fabsf(x1 - x0);
 		return r;
 	}
