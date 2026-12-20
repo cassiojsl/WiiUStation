@@ -10,7 +10,7 @@
 - **Adjust picture...** (in a game's menu, under Screen): **Zoom** (50% to 200%), **Picture width**
   and **Picture height** (50% to 200%) and **Move the picture** (left / right, up / down). Each
   option opens with the game on the screen, so you see the change as you make it. It is saved per
-  game, works with Widescreen, Y puts an option back to normal and holding left / right makes the
+  game, Y puts an option back to normal and holding left / right makes the
   step bigger. A bezel image stays in place and only grows with a zoom above 100%.
 - **4:3 Zoom**, a new Aspect: 4:3 with the zoom at 110%. It takes the place of Auto zoom, so games
   that used Auto zoom now open in 4:3 Zoom.
@@ -31,6 +31,7 @@
 - The brightness (glow) effect no longer spills past the edges of the picture onto the border.
 
 ### Removed
+- The Widescreen (16:9) setting. It only worked for the few games that have a widescreen cheat.
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
   card of a different game could make that game show wrong text on screen. Saves can still be
   viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.

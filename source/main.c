@@ -131,7 +131,6 @@ static struct { const char *key; int *val; int min, max; } OPTS[] = {
 	{ "fx",         &cfg.fx,         0, FX_COUNT - 1 },
 	{ "vsync",      &cfg.vsync,      0, 2 },
 	{ "drc",        &cfg.drc,        0, DRC_COUNT - 1 },
-	{ "widescreen", &cfg.widescreen, 0, 1 },
 	{ "gyroaim",    &cfg.gyroaim,    0, 1 },
 	{ "scanlines",  &cfg.scanlines,  0, 1 },
 	{ "crt",        &cfg.crt,        0, 1 },
