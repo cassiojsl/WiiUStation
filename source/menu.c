@@ -1810,12 +1810,14 @@ static SDL_Rect car_bar(entry_t *e, float d)
 	return cover_draw_ex(ecover(e), x, 240.0f, sz, alpha, shade, 0);
 }
 
-/* Poster: the chosen cover, made tiny and stretched back to the whole screen (so it is blurred), dark, behind everything.
- * The tiny copies are kept for a few games, so the cover is only shrunk once. */
+/* Poster: the chosen cover, blurred, dark, behind everything.  The cover is shrunk to a small picture, then spread
+ * over a bigger one with nine copies a few pixels apart (averaged), so what is stretched over the screen is already
+ * smooth and has no blocks.  The result is kept for a few games, so this is done once per cover. */
 static SDL_Texture *poster_blur(const char *id)
 {
-	enum { NC = 6 };
+	enum { NC = 6, SW = 64, SH = 36, BW = 320, BH = 180 };
 	static struct { char id[48]; SDL_Texture *t; unsigned used; } cache[NC];
+	static SDL_Texture *small;
 	static unsigned tick;
 	int w = 0, h = 0;
 	SDL_Texture *src = id && id[0] ? (SDL_Texture *)covers_texture(R, id, &w, &h) : NULL;
@@ -1826,22 +1828,36 @@ static SDL_Texture *poster_blur(const char *id)
 		if (!cache[i].t) slot = i;
 		else if (cache[slot].t && cache[i].used < cache[slot].used) slot = i;
 	}
+	Uint32 fmt = SDL_PIXELFORMAT_RGBA8888;
+	SDL_RendererInfo info;
+	if (SDL_GetRendererInfo(R, &info) == 0 && info.num_texture_formats > 0) fmt = info.texture_formats[0];
+	if (!small) {
+		small = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, SW, SH);
+		if (!small) return NULL;
+		SDL_SetTextureScaleMode(small, SDL_ScaleModeLinear);
+		SDL_SetTextureBlendMode(small, SDL_BLENDMODE_BLEND);
+	}
 	if (!cache[slot].t) {
-		Uint32 fmt = SDL_PIXELFORMAT_RGBA8888;
-		SDL_RendererInfo info;
-		if (SDL_GetRendererInfo(R, &info) == 0 && info.num_texture_formats > 0) fmt = info.texture_formats[0];
-		cache[slot].t = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, 32, 18);
+		cache[slot].t = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, BW, BH);
 		if (!cache[slot].t) return NULL;
 		SDL_SetTextureScaleMode(cache[slot].t, SDL_ScaleModeLinear);
 	}
 	SDL_Texture *prev = SDL_GetRenderTarget(R);
-	SDL_SetRenderTarget(R, cache[slot].t);
 	SDL_RenderSetLogicalSize(R, 0, 0);
 	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
 	SDL_SetRenderDrawColor(R, 0, 0, 0, 255);
+	SDL_SetRenderTarget(R, small);                                       /* 1: the cover, small */
 	SDL_RenderClear(R);
 	SDL_SetTextureBlendMode(src, SDL_BLENDMODE_BLEND);
 	SDL_RenderCopy(R, src, NULL, NULL);
+	SDL_SetRenderTarget(R, cache[slot].t);                               /* 2: spread out, nine copies averaged */
+	SDL_RenderClear(R);
+	for (int k = 0; k < 9; k++) {
+		SDL_Rect dst = { (k % 3 - 1) * 7, (k / 3 - 1) * 7, BW, BH };
+		SDL_SetTextureAlphaMod(small, (Uint8)(255 / (k + 1)));
+		SDL_RenderCopy(R, small, NULL, &dst);
+	}
+	SDL_SetTextureAlphaMod(small, 255);
 	SDL_SetRenderTarget(R, prev);
 	SDL_RenderSetLogicalSize(R, 1280, 720);
 	snprintf(cache[slot].id, sizeof(cache[slot].id), "%s", id);
