@@ -539,6 +539,15 @@ static void draw_background(void)
 /* ------------------------------------------------------------------------ */
 static uint32_t repeatMask;
 static uint32_t repeatAt;
+static uint32_t repeatSince;         /* when the held direction was first pressed */
+
+/* the step of a numeric option: 1, and bigger the longer left / right is held (1 s: 4, 2.5 s: 10) */
+static int hold_step(void)
+{
+	if (!repeatMask) return 1;
+	uint32_t t = SDL_GetTicks() - repeatSince;
+	return t < 1000 ? 1 : t < 2500 ? 4 : 10;
+}
 
 static uint32_t poll_buttons(void)
 {
@@ -553,6 +562,7 @@ static uint32_t poll_buttons(void)
 	if (pressed & rep) {
 		repeatMask = pressed & rep;
 		repeatAt = now + 350;
+		repeatSince = now;
 	} else if ((held & repeatMask) && now >= repeatAt) {
 		pressed |= held & repeatMask;
 		repeatAt = now + 70;
@@ -2564,11 +2574,140 @@ static int softcore_notice(void);
 static int gamesChecked;
 static void text_screen(const char *title, const char *src, const char *emptyMsg);
 
+/* keeps "Move the picture" inside what the zoom and the stretch allow */
+static void pos_fit(void)
+{
+	int lx = video_pos_limit(0), ly = video_pos_limit(1);
+	if (cfg.pos_x < -lx) cfg.pos_x = -lx;
+	if (cfg.pos_x > lx) cfg.pos_x = lx;
+	if (cfg.pos_y < -ly) cfg.pos_y = -ly;
+	if (cfg.pos_y > ly) cfg.pos_y = ly;
+}
+
+enum { A_ZOOM, A_STRW, A_STRH, A_POSX, A_POSY, A_COUNT };
+static const char *const adjLab[A_COUNT] = { "Zoom", "Picture width", "Picture height", "Move the picture: left / right", "Move the picture: up / down" };
+
+static const char *const adjHelp[A_COUNT] = {
+	"Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.",
+	"Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.",
+	"Stretches or squeezes the picture up and down. 100% is the normal shape. The border does not change.",
+	"Moves the picture to the left or right. The border stays where it is.",
+	"Moves the picture up or down. The border stays where it is." };
+
+static void adj_value(int sel, char *val, size_t n)
+{
+	switch (sel) {
+	case A_ZOOM: snprintf(val, n, "%d%%", cfg.zoom); break;
+	case A_STRW: snprintf(val, n, "%d%%", cfg.stretch_w); break;
+	case A_STRH: snprintf(val, n, "%d%%", cfg.stretch_h); break;
+	case A_POSX: snprintf(val, n, "%+d", cfg.pos_x); break;
+	default:     snprintf(val, n, "%+d", cfg.pos_y); break;
+	}
+}
+
+/* One option of Adjust picture, with the game on the screen: every change is seen at once.
+ * Left / right change it (held: bigger steps), Y puts it back to normal, B goes back to the list. */
+static void adjust_live(int sel)
+{
+	const char *const *lab = adjLab;
+
+	poll_buttons();
+	T.down = T.tapped = 0;
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		int dir = 0, back = 0;
+		if (b & (WIIU_BTN_RIGHT | WIIU_BTN_A)) dir = 1;
+		if (b & WIIU_BTN_LEFT) dir = -1;
+		char val[16];
+		adj_value(sel, val, sizeof(val));
+		SDL_Texture *pv = (SDL_Texture *)video_preview();
+		SDL_SetRenderDrawColor(R, 0, 0, 0, 255);
+		SDL_RenderClear(R);
+		if (pv) SDL_RenderCopy(R, pv, NULL, NULL);
+		SDL_Color k = { 0, 0, 0 }, hi = th(0, 140, 220);
+		fill(0, 596, 1280, 124, k, 190);
+		text(fontSmall, 640, 616, lab[sel], GREY, 1);
+		rrect(440, 634, 400, 48, 24, hi, 230);
+		text(fontItem, 640, 658, val, WHITE, 1);
+		float lq[6] = { 404, 658, 424, 644, 424, 672 }, rq[6] = { 876, 658, 856, 644, 856, 672 };
+		poly(lq, 3, WHITE, 255);
+		poly(rq, 3, WHITE, 255);
+		wiiu_button(52, 700, "B");
+		text(fontSmall, 76, 700, "Back", GREY, 0);
+		wiiu_button(190, 700, "Y");
+		text(fontSmall, 214, 700, "Reset to default", GREY, 0);
+		marquee(fontSmall, 840, 700, 760, adjHelp[sel], DIM, 1, 1);
+		/* touch: the left / right halves of the bar change the value, a tap above it goes back */
+		if (tap_in(0, 596, 640, 124)) dir = -1;
+		else if (tap_in(640, 596, 640, 124)) dir = 1;
+		else if (T.tapped && T.ty < 596) back = 1;
+		present();
+		if (back || (b & WIIU_BTN_B) || wiiu_quit) break;
+		if (b & WIIU_BTN_Y) {
+			switch (sel) {
+			case A_ZOOM: cfg.zoom = 100; break;
+			case A_STRW: cfg.stretch_w = 100; break;
+			case A_STRH: cfg.stretch_h = 100; break;
+			case A_POSX: cfg.pos_x = 0; break;
+			default:     cfg.pos_y = 0; break;
+			}
+			if (sel == A_ZOOM && cfg.aspect == WIIU_ASPECT_ZOOM) cfg.aspect = WIIU_ASPECT_4_3;
+			pos_fit();
+		}
+		if (!dir) continue;
+		int st = dir * hold_step();
+		switch (sel) {
+		case A_ZOOM: cfg.zoom += st; if (cfg.zoom < 50) cfg.zoom = 50; if (cfg.zoom > 200) cfg.zoom = 200;
+		             /* no longer the locked 110% of 4:3 Zoom: it is plain 4:3 with this zoom */
+		             if (cfg.aspect == WIIU_ASPECT_ZOOM && cfg.zoom != 110) cfg.aspect = WIIU_ASPECT_4_3;
+		             break;
+		case A_STRW: cfg.stretch_w += st; if (cfg.stretch_w < 50) cfg.stretch_w = 50; if (cfg.stretch_w > 200) cfg.stretch_w = 200; break;
+		case A_STRH: cfg.stretch_h += st; if (cfg.stretch_h < 50) cfg.stretch_h = 50; if (cfg.stretch_h > 200) cfg.stretch_h = 200; break;
+		case A_POSX: cfg.pos_x += st; break;
+		default:     cfg.pos_y += st; break;
+		}
+		pos_fit();
+	}
+}
+
+/* Adjust picture: the list of options.  An option opens with the game on the screen. */
+static void adjust_screen(void)
+{
+	int sel = 0;
+	poll_buttons();
+	T.down = T.tapped = 0;
+	transition();
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		if (b & WIIU_BTN_UP) sel = (sel + A_COUNT - 1) % A_COUNT;
+		if (b & WIIU_BTN_DOWN) sel = (sel + 1) % A_COUNT;
+		int open = (b & WIIU_BTN_A) != 0;
+		draw_background();
+		int back = draw_header(tr("Adjust picture"), 1);
+		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
+		for (int i = 0; i < A_COUNT; i++) {
+			int y = 150 + i * 78;
+			rrect(180, y, 920, 66, 18, i == sel ? hl : card, i == sel ? 235 : 200);
+			text(fontItem, 210, y + 33, adjLab[i], WHITE, 0);
+			char val[16];
+			adj_value(i, val, sizeof(val));
+			text(fontItem, 1070, y + 33, val, WHITE, 2);
+			if (tap_in(180, y, 920, 66)) { sel = i; open = 1; }
+		}
+		draw_footer(adjHelp[sel]);
+		present();
+		if (wiiu_quit || back || (b & WIIU_BTN_B)) break;
+		if (open) { adjust_live(sel); transition(); }
+	}
+}
+
 static void settings(void)
 {
 	if (usbfs_count() < 2) usbfs_mount();      /* a drive connected after the start */
 	enum { S_SCOPE, S_LANG, S_THEME, S_BGANIM, S_SFX, S_MUSIC, S_AUTOSTART, S_SRC, S_GAMES, S_GAMESUSB, S_GAMESUSB2, S_VIEW, S_COVERS, S_ALLCOVERS, S_RESUME, S_CORE, S_SKIP, S_FFWD, S_FFSPEED, S_FPS, S_VSYNC, S_AUDIO,
-	       S_ASPECT, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_PADSLEEP, S_AIMX, S_AIMY,
+	       S_ASPECT, S_ADJ, S_FILTER, S_BEZEL, S_BGCOLOR, S_BGGRAD, S_WIDE, S_SCAN, S_CRT, S_FX, S_DRC, S_DITHER, S_HIRES, S_PAD, S_GYRO, S_PAD2, S_DEADZONE, S_MTAP, S_P1FIRST, S_POINTER, S_PADSLEEP, S_AIMX, S_AIMY,
 	       S_CONTROLS, S_HOTKEYS, S_RUMBLE, S_REGION, S_BIOS, S_BIOSCHECK, S_LOGO, S_AUTOFIX, S_ADV,
 #ifdef WIIU_DEV
 	       S_DEV,
@@ -2576,7 +2715,7 @@ static void settings(void)
 	       S_RETRO, S_RESET, S_UPDATE, S_COUNT };
 	static const char *allLabels[S_COUNT] = {
 		"Settings for", "Language", "Theme colour", "Background animation", "Menu sounds", "Menu music", "Open the last game at start", "Games source", "Games folder", "USB games folder", "USB 2 games folder", "Game list", "Covers", "Download all covers...", "Continue where you left off", "CPU core",
-		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen",
+		"Frame skip", "Fast forward", "Fast forward speed", "Show FPS", "VSync (no tearing)", "Sound", "Screen", "Adjust picture...",
 		"Picture", "Border", "Background colour", "Background style", "Widescreen (16:9)", "Scanlines", "CRT mask", "Screen effect", "GamePad screen", "Dithering", "Hi-res speed-up", "Player 1 controller", "Aim with GamePad motion",
 		"Player 2+ controller", "Analog dead zone", "Multitap (up to 5 players)", "Who is player 1", "Wii Remote pointer", "Controller auto-off", "Wii Remote aim: left / right", "Wii Remote aim: up / down", "Button mapping...", "Hotkeys...", "Vibration",
 		"Region", "BIOS", "Check BIOS files...", "PlayStation boot logo", "Automatic game fixes", "Advanced...",
@@ -2609,7 +2748,8 @@ static void settings(void)
 		"Shows the frames per second in a corner.",
 		"Waits for the screen to refresh before showing a frame, so the picture never tears.",
 		"Turns the game's sound on or off.",
-		"The shape and size of the picture: 4:3, Auto zoom, stretch or whole multiples.",
+		"The shape and size of the picture: 4:3, 4:3 Zoom (zoom locked at 110%), stretch or whole multiples.",
+		"Zoom the picture, stretch its width or height and move it, to hide the black bars of some games. You see the changes on the game as you make them.",
 		"Smooth softens the pixels, Pixel keeps them square, Sharp smooth is a mix.",
 		"What fills the sides of the screen: a blurred copy of the game, a frame or your own image.",
 		"Colour of the background behind the picture (Solid frame).",
@@ -2662,6 +2802,7 @@ static void settings(void)
 			if (i == S_SRC && !usbfs_mounted()) continue;
 			if (i == S_GAMES && src_effective() == 1) continue;
 			if ((i == S_BGCOLOR || i == S_BGGRAD) && cfg.bezel != BEZEL_SHADOW) continue;   /* only for Solid frame */
+			if (i == S_ADJ && (!loaded || cfg.aspect == WIIU_ASPECT_STRETCH)) continue;   /* only in a game (there is a picture to see); stretch fills the screen */
 			if (i == S_FFWD || i == S_FFSPEED) continue;   /* fast forward was removed */
 			if (i == S_GAMESUSB && src_effective() == 0) continue;
 			if (i == S_GAMESUSB2 && (src_effective() == 0 || !usbfs_drive_mounted(1))) continue;   /* only with a second drive there */
@@ -2768,7 +2909,7 @@ static void settings(void)
 			case S_FPS:    values[k] = cfg.show_fps == 2 ? "Detailed" : cfg.show_fps ? "On" : "Off"; break;
 			case S_AUDIO:  values[k] = cfg.audio ? "On" : "Off"; break;
 			case S_ASPECT: values[k] = cfg.aspect == WIIU_ASPECT_4_3 ? "4:3" :
-			                           cfg.aspect == WIIU_ASPECT_ZOOM ? "4:3 Auto zoom" :
+			                           cfg.aspect == WIIU_ASPECT_ZOOM ? "4:3 Zoom" :
 			                           cfg.aspect == WIIU_ASPECT_STRETCH ? "Stretch" : "Integer"; break;
 			case S_FILTER: values[k] = cfg.filter == WIIU_FILTER_LINEAR ? "Smooth" :
 			                           cfg.filter == WIIU_FILTER_NEAREST ? "Pixel" : "Sharp smooth"; break;
@@ -2935,12 +3076,15 @@ static void settings(void)
 		case S_AUDIO:   cfg.audio = !cfg.audio; break;
 		case S_ASPECT: {
 			static const int ord[4] = { WIIU_ASPECT_4_3, WIIU_ASPECT_ZOOM, WIIU_ASPECT_STRETCH, WIIU_ASPECT_INTEGER };
-			int k = 0;
+			int k = 0, was = cfg.aspect;
 			while (k < 4 && ord[k] != cfg.aspect) k++;
 			cfg.aspect = ord[(k + 4 + dir) % 4];
-			if (cfg.aspect == WIIU_ASPECT_ZOOM) status("Crops the black borders the game draws, then fills the height.");
+			/* 4:3 Zoom is 4:3 with the zoom locked at 110%: the Zoom option starts there */
+			if (cfg.aspect == WIIU_ASPECT_ZOOM) { cfg.zoom = 110; pos_fit(); }
+			else if (was == WIIU_ASPECT_ZOOM && cfg.zoom == 110) { cfg.zoom = 100; pos_fit(); }
 			break;
 		}
+		case S_ADJ:    adjust_screen(); transition(); break;
 		case S_FILTER: cfg.filter = (cfg.filter + 3 + dir) % 3; break;
 		case S_FX:     cfg.fx = (cfg.fx + FX_COUNT + dir) % FX_COUNT; break;
 		case S_DRC:

@@ -7,9 +7,24 @@
   aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons
   from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
   Wii Remote. Not available on a multitap.
-
 - **log.txt now lists the cheats**: when a game opens, each of its cheats with its name, on / off and
   the start of its code, and a line whenever one is turned on or off.
+
+### Changed
+- **Auto zoom is gone: Screen now has manual zoom, stretch and position.** The automatic measuring
+  of the black bars could cut titles drawn inside them (RE3 "Uptown") or lock on the wrong picture.
+  A new **Adjust picture...** screen (in a game's menu, under Screen) lists **Zoom**
+  (50% to 200%, from the centre), **Picture width** and **Picture height** (50% to 200%) and
+  **Move the picture** (left / right, up / down, steps of 4 px). They are seen live over the game,
+  saved per game, Y puts the selected one back to normal and holding left / right makes the step
+  bigger. Each option opens with the game on the screen. It also works with Widescreen. The picture
+  can be moved at any zoom, at least 160 px each way, and further when the zoom has more to show (at 200%: 320 px sideways, 360 px up / down).
+  A bezel image never moves or stretches; it only grows with a zoom above 100% (below 100% it keeps
+  its size and the picture gets smaller inside it).
+- **4:3 Zoom** is a new Aspect: 4:3 with the zoom locked at 110%. Changing the zoom afterwards turns
+  it back into plain 4:3 with that zoom. Games that used Auto zoom now open in 4:3 Zoom.
+- The brightness (glow) effect no longer spills past the edges of the picture onto the border.
+- Fixed some Settings rows showing the name of the next row.
 
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
@@ -17,6 +32,9 @@
   viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
 
 ### Fixed
+- A USB drive that is not FAT32 (for example one formatted by the Wii U) is now opened once and then
+  left alone. Before, it was opened and read again every time the menu opened, including when HOME
+  was pressed during a game.
 - Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was
   saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads,
   Circle and Cross are the gun's A and B, Start is Start (the default layout keeps B to shoot and

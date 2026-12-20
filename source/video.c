@@ -148,110 +148,6 @@ void video_set_pixel_format(int fmt)
 	pixfmt = fmt;
 }
 
-/* ---- auto zoom: remove the black bars the game draws above and below ----
- * Only the top and bottom are cropped. The borders are measured during the
- * first ~2 seconds of real picture, the smallest value seen is kept (so no
- * picture is ever cut), and then the crop is locked: no zooming in and out
- * with the scenes. The lock is kept per resolution (games switch between
- * 240 and 480 lines). If picture ever shows up inside the cropped area (an
- * FMV with bars followed by gameplay without them) the crop is released at
- * once and measured again. */
-#define ZSLOTS 4
-static struct {
-	int w, h;
-	int minT, minB, samples, locked;
-	int lockT, lockB, bad;
-} zs[ZSLOTS], *zc;
-static int   zNext;
-static float cropT, cropB;                 /* eased towards the lock */
-
-static int px_dark(const void *row, unsigned x)
-{
-	unsigned r, g, b;
-	if (pixfmt == RETRO_PIXEL_FORMAT_XRGB8888) {
-		uint32_t v = ((const uint32_t *)row)[x];
-		r = (v >> 16) & 0xff; g = (v >> 8) & 0xff; b = v & 0xff;
-	} else {
-		uint16_t v = ((const uint16_t *)row)[x];
-		r = (v >> 11) << 3; g = ((v >> 5) & 0x3f) << 2; b = (v & 0x1f) << 3;
-	}
-	return r + g + b < 16;          /* a real border is black; dark scenes are not */
-}
-
-static int row_dark(const void *data, size_t pitch, unsigned y, unsigned w)
-{
-	const uint8_t *row = (const uint8_t *)data + (size_t)y * pitch;
-	for (unsigned i = 0; i < 48; i++)
-		if (!px_dark(row, (i * w + w / 2) / 48 % w)) return 0;
-	return 1;
-}
-
-static void measure_borders(const void *data, unsigned w, unsigned h, size_t pitch)
-{
-	unsigned t = 0, b = 0;
-	if (!zc || zc->w != (int)w || zc->h != (int)h) {   /* new resolution */
-		int i;
-		for (i = 0; i < ZSLOTS; i++)
-			if (zs[i].w == (int)w && zs[i].h == (int)h) break;
-		if (i == ZSLOTS) {
-			i = zNext++ % ZSLOTS;
-			zs[i].w = w; zs[i].h = h;
-			zs[i].minT = zs[i].minB = 1 << 30;
-			zs[i].samples = zs[i].locked = zs[i].bad = 0;
-		}
-		if (zc && zc->h > 0) {       /* keep the eased crop in the new resolution's pixels */
-			cropT = cropT * h / zc->h;
-			cropB = cropB * h / zc->h;
-		}
-		zc = &zs[i];
-	}
-	while (t < h / 5 && row_dark(data, pitch, t, w)) t++;
-	while (b < h / 5 && row_dark(data, pitch, h - 1 - b, w)) b++;
-	if (t >= h / 5 || b >= h / 5) return;           /* black / fading / dark frame: no info */
-
-	if (zc->locked) {
-		/* picture inside the cropped area? then the lock is wrong: undo it now */
-		if ((int)t < zc->lockT - 1 || (int)b < zc->lockB - 1) {
-			if (++zc->bad >= 2) {
-				zc->locked = 0;
-				zc->samples = 0;
-				zc->bad = 0;
-				zc->minT = t;
-				zc->minB = b;
-				if (cropT > (float)t) cropT = (float)t;   /* snap, do not ease */
-				if (cropB > (float)b) cropB = (float)b;
-			}
-		} else {
-			zc->bad = 0;
-		}
-		return;
-	}
-	if ((int)t < zc->minT) zc->minT = t;
-	if ((int)b < zc->minB) zc->minB = b;
-	if (++zc->samples >= 8) {                       /* ~2 s of picture */
-		zc->lockT = zc->minT;
-		zc->lockB = zc->minB;
-		/* keep it symmetric so the picture stays centred */
-		if (zc->lockT > zc->lockB + 4) zc->lockT = zc->lockB + 4;
-		if (zc->lockB > zc->lockT + 4) zc->lockB = zc->lockT + 4;
-		zc->locked = 1;
-		zc->bad = 0;
-	}
-}
-
-static void crop_rect(SDL_Rect *src)
-{
-	src->x = 0; src->y = 0; src->w = frameW; src->h = frameH;
-	if (cfg.aspect != WIIU_ASPECT_ZOOM) return;
-	int on = zc && zc->locked && zc->h == frameH;
-	float t = on ? zc->lockT : 0, b = on ? zc->lockB : 0;
-	cropT += (t - cropT) * 0.08f;                   /* one smooth move, once */
-	cropB += (b - cropB) * 0.08f;
-	src->y = (int)(cropT + 0.5f);
-	src->h = frameH - src->y - (int)(cropB + 0.5f);
-	if (src->h < frameH * 3 / 4) { src->y = 0; src->h = frameH; }
-}
-
 /* the frame as opaque ARGB8888 in conv (stride w) */
 static void convert_frame(const void *data, unsigned w, unsigned h, size_t pitch)
 {
@@ -288,7 +184,6 @@ void video_set_halve(int on) { halveOn = on; }
 
 void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 {
-	static unsigned n;
 	if (!data || !w || !h) { framesNull++; return; }   /* duped frame */
 	framesIn++;
 	if (w > TEX_W) w = TEX_W;
@@ -321,8 +216,6 @@ void video_upload(const void *data, unsigned w, unsigned h, size_t pitch)
 		convTicks += c2 - c0;
 	}
 
-	if (cfg.aspect == WIIU_ASPECT_ZOOM && ((n++ % 15) == 0 || (int)w != frameW || (int)h != frameH))
-		measure_borders(data, w, h, pitch);
 	frameW = w;
 	frameH = h;
 	haveFrame = 1;
@@ -511,17 +404,6 @@ static void compute_dest(SDL_Rect *r, const SDL_Rect *src)
 		return;
 	}
 	switch (cfg.aspect) {
-	case WIIU_ASPECT_ZOOM: {
-		/* the full frame is 4:3; the cropped part keeps the same pixel shape
-		 * and is scaled to the full height (so it gets a bit wider) */
-		float aspect = (4.0f / 3.0f) * ((float)src->w / frameW) / ((float)src->h / frameH);
-		r->h = H;
-		r->w = (int)(H * aspect);
-		if (r->w > W) { r->w = W; r->h = (int)(W / aspect); }
-		r->x = (W - r->w) / 2;
-		r->y = (H - r->h) / 2;
-		break;
-	}
 	case WIIU_ASPECT_STRETCH:
 		r->x = 0; r->y = 0; r->w = W; r->h = H;
 		break;
@@ -953,8 +835,8 @@ static void draw_glow(const SDL_Rect *src, const SDL_Rect *dst)
 	SDL_SetTextureBlendMode(glowTex, SDL_BLENDMODE_ADD);
 	SDL_SetTextureAlphaMod(glowTex, 255);
 	SDL_SetTextureColorMod(glowTex, 52, 52, 52);
-	SDL_Rect big = { dst->x - dst->w / 40, dst->y - dst->h / 40, dst->w + dst->w / 20, dst->h + dst->h / 20 };
-	SDL_RenderCopy(renderer, glowTex, &small, &big);
+	/* only over the picture: the blurred copy used to spill 2.5% past its edges, onto the border */
+	SDL_RenderCopy(renderer, glowTex, &small, dst);
 }
 
 /* LCD grid: a thin dark line between the game's pixels */
@@ -1037,6 +919,26 @@ int video_screen_to_game(int sx, int sy, int *gx, int *gy)
 	return 1;
 }
 
+/* how far the picture may be moved (units of 4 px), whatever the zoom: always at least
+ * 160 px, even at 100% (a gap of the frame / black shows where the picture left, as
+ * wanted), and more when the zoom has more to show: a picture bigger than the screen can
+ * go as far as its edge (200%: 320 px sideways, 360 up / down), a smaller one as far as it
+ * stays whole on the screen. */
+static int pos_limit(float size, float screen)
+{
+	float d = (size > screen ? size - screen : screen - size) / 2;
+	int l = (int)(d / 4);
+	return l < 40 ? 40 : l;
+}
+
+int video_pos_limit(int vertical)
+{
+	SDL_Rect src = { 0, 0, frameW > 0 ? frameW : 320, frameH > 0 ? frameH : 240 }, dst;
+	compute_dest(&dst, &src);
+	return vertical ? pos_limit(dst.h * cfg.zoom / 100.0f * cfg.stretch_h / 100.0f, 720)
+	                : pos_limit(dst.w * cfg.zoom / 100.0f * cfg.stretch_w / 100.0f, 1280);
+}
+
 void video_draw_game(int dim)
 {
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -1045,7 +947,7 @@ void video_draw_game(int dim)
 
 	const int bz = cfg.aspect == WIIU_ASPECT_STRETCH ? BEZEL_OFF : cfg.bezel;   /* stretched to the whole screen: no border at all */
 	SDL_Rect src, dst;
-	crop_rect(&src);
+	src.x = 0; src.y = 0; src.w = frameW; src.h = frameH;
 	compute_dest(&dst, &src);
 	SDL_Texture *gbTex = NULL;
 	if (bz == BEZEL_GAME) {            /* the game's own bezel: the picture goes in its window */
@@ -1055,6 +957,39 @@ void video_draw_game(int dim)
 			float s = (float)gw / dst.w < (float)gh / dst.h ? (float)gw / dst.w : (float)gh / dst.h;
 			dst.w = (int)(dst.w * s); dst.h = (int)(dst.h * s);
 			dst.x = gx + (gw - dst.w) / 2; dst.y = gy + (gh - dst.h) / 2;
+		}
+	}
+	/* zoom, stretch and position: the picture is scaled from its centre (the same
+	 * on both axes for the zoom, one axis at a time for the stretch) and shifted (1 unit
+	 * of X / Y = 4 px of the 1280x720 screen), then clipped to the screen: the part
+	 * that falls outside is cut from the source, so every effect below still sees
+	 * a picture that fits the screen. Stretch fills the screen: no adjustment there.
+	 * A bezel image does not move or stretch; it only grows with
+	 * the zoom (from the centre of its window), so the picture keeps filling the
+	 * window. With a zoom below 100% the bezel keeps its size. */
+	const SDL_Rect base = dst;               /* the picture's box before the adjustments */
+	float bezK = 1.0f;                       /* how much the bezel image grows */
+	if (cfg.aspect != WIIU_ASPECT_STRETCH &&
+	    (cfg.zoom != 100 || cfg.stretch_w != 100 || cfg.stretch_h != 100 || cfg.pos_x || cfg.pos_y)) {
+		if (cfg.zoom > 100) bezK = cfg.zoom / 100.0f;
+		float nw = dst.w * cfg.zoom / 100.0f * cfg.stretch_w / 100.0f, nh = dst.h * cfg.zoom / 100.0f * cfg.stretch_h / 100.0f;
+		/* the shift is kept inside what the zoom allows (the menu does the same when it is changed) */
+		int lx = pos_limit(nw, 1280), ly = pos_limit(nh, 720);
+		int ux = cfg.pos_x < -lx ? -lx : cfg.pos_x > lx ? lx : cfg.pos_x;
+		int uy = cfg.pos_y < -ly ? -ly : cfg.pos_y > ly ? ly : cfg.pos_y;
+		float x0 = dst.x + dst.w / 2.0f + ux * 4 - nw / 2, y0 = dst.y + dst.h / 2.0f + uy * 4 - nh / 2;
+		float cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
+		float cx1 = x0 + nw > 1280 ? 1280 : x0 + nw, cy1 = y0 + nh > 720 ? 720 : y0 + nh;
+		if (cx1 - cx0 >= 16 && cy1 - cy0 >= 16) {          /* something is left on the screen */
+			int sx = src.x + (int)((cx0 - x0) / nw * src.w + 0.5f), sy = src.y + (int)((cy0 - y0) / nh * src.h + 0.5f);
+			int sw = (int)((cx1 - cx0) / nw * src.w + 0.5f), sh = (int)((cy1 - cy0) / nh * src.h + 0.5f);
+			if (sw < 1) sw = 1;
+			if (sh < 1) sh = 1;
+			if (sx + sw > src.x + src.w) sw = src.x + src.w - sx;
+			if (sy + sh > src.y + src.h) sh = src.y + src.h - sy;
+			src.x = sx; src.y = sy; src.w = sw; src.h = sh;
+			dst.x = (int)(cx0 + 0.5f); dst.y = (int)(cy0 + 0.5f);
+			dst.w = (int)(cx1 - cx0 + 0.5f); dst.h = (int)(cy1 - cy0 + 0.5f);
 		}
 	}
 	lastSrc = src;
@@ -1122,14 +1057,18 @@ void video_draw_game(int dim)
 	}
 
 	if (cfg.scanlines) {
-		/* one texel per PSX line: 2 texels per line in the pattern */
-		int lines = frameH > 288 ? frameH / 2 : frameH;
+		/* one texel per PSX line: 2 texels per line in the pattern; with a zoom only
+		 * the lines of the part of the picture on screen are used */
+		int f = frameH > 288 ? 2 : 1, lines = frameH / f;
+		int y0 = src.y / f * 2, y1 = (src.y + src.h + f - 1) / f * 2;
+		if (y1 > 1024) y1 = 1024;
+		if (y1 <= y0) { y0 = 0; y1 = lines * 2 > 1024 ? 1024 : lines * 2; }
 		if (!scanTex) {
 			scanTex = make_pattern(1, 1024, scan_px, SDL_BLENDMODE_MOD);
 			if (scanTex) SDL_SetTextureScaleMode(scanTex, SDL_ScaleModeLinear);
 		}
 		if (scanTex) {
-			SDL_Rect s = { 0, 0, 1, lines * 2 > 1024 ? 1024 : lines * 2 };
+			SDL_Rect s = { 0, y0, 1, y1 - y0 };
 			SDL_RenderCopy(renderer, scanTex, &s, &dst);
 		}
 	}
@@ -1165,13 +1104,19 @@ void video_draw_game(int dim)
 		else SDL_SetRenderDrawColor(renderer, 255, 60, 60, 255);
 		SDL_RenderFillRects(renderer, hl, 4);
 	}
+	/* the bezel image, grown from the centre of the picture's box by the zoom */
+	const float bcx = base.x + base.w / 2.0f, bcy = base.y + base.h / 2.0f;
+	const SDL_Rect bezR = { (int)(bcx - bcx * bezK + 0.5f), (int)(bcy - bcy * bezK + 0.5f),
+	                        (int)(1280 * bezK + 0.5f), (int)(720 * bezK + 0.5f) };
 	if (gbTex) {
-		SDL_RenderCopy(renderer, gbTex, NULL, NULL);
+		SDL_RenderCopy(renderer, gbTex, NULL, bezK == 1.0f ? NULL : &bezR);
 	} else if (bz == BEZEL_CUSTOM) {
 		SDL_Texture *b = custom_bezel();
-		if (b) SDL_RenderCopy(renderer, b, NULL, NULL);
+		if (b) SDL_RenderCopy(renderer, b, NULL, bezK == 1.0f ? NULL : &bezR);
 	} else if (bz >= BEZEL_TV && bz != BEZEL_SHADOW && bz != BEZEL_GAME) {
-		draw_builtin_bezel(bz, &dst);
+		const SDL_Rect hole = { (int)(bcx - base.w * bezK / 2 + 0.5f), (int)(bcy - base.h * bezK / 2 + 0.5f),
+		                        (int)(base.w * bezK + 0.5f), (int)(base.h * bezK + 0.5f) };
+		draw_builtin_bezel(bz, &hole);
 	}
 	if (dim) {
 		SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
