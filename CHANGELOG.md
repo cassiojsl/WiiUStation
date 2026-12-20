@@ -31,7 +31,6 @@
 - The brightness (glow) effect no longer spills past the edges of the picture onto the border.
 
 ### Removed
-- The Widescreen (16:9) setting. It only worked for the few games that have a widescreen cheat.
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
   card of a different game could make that game show wrong text on screen. Saves can still be
   viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
