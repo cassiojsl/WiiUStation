@@ -7,6 +7,8 @@
   aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons
   from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
   Wii Remote. Not available on a multitap.
+- **log.txt now lists the cheats**: when a game opens, each of its cheats with its name, on / off and
+  the start of its code, and a line whenever one is turned on or off.
 
 ### Changed
 - **Auto zoom is gone: Screen now has manual zoom, stretch and position.** The automatic measuring
