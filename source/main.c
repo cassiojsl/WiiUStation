@@ -86,7 +86,7 @@ static int write_file(const char *path, const void *buf, size_t size)
 /* WIIU_BTN bit numbers: 0 A 1 B 2 X 3 Y 4 Up 5 Down 6 Left 7 Right 8 L 9 R
  * 10 ZL 11 ZR 12 + 13 - 14 L3 15 R3 */
 const int default_hotkeys[HK_COUNT] = {
-	13,  /* modifier: - (Select) */
+	14,  /* modifier: L3 (left stick press) */
 	9,   /* save state: R */
 	8,   /* load state: L */
 	7,   /* next slot: Right */

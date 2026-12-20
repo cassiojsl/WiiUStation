@@ -26,6 +26,11 @@
 - The brightness (glow) effect no longer spills past the edges of the picture onto the border.
 - Fixed some Settings rows showing the name of the next row.
 
+### Changed
+- The default hotkey button is now L3 (press the left stick) instead of − (Select), which the
+  game also sees. Settings you already saved keep their hotkey button; "Restore default layout"
+  in Settings > Hotkeys switches to L3.
+
 ### Removed
 - Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
   card of a different game could make that game show wrong text on screen. Saves can still be
