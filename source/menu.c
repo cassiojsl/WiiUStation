@@ -1810,14 +1810,13 @@ static SDL_Rect car_bar(entry_t *e, float d)
 	return cover_draw_ex(ecover(e), x, 240.0f, sz, alpha, shade, 0);
 }
 
-/* Poster: the chosen cover, blurred, dark, behind everything.  The cover is shrunk to a small picture, then spread
- * over a bigger one with nine copies a few pixels apart (averaged), so what is stretched over the screen is already
- * smooth and has no blocks.  The result is kept for a few games, so this is done once per cover. */
+/* Poster: the chosen cover fills the screen behind everything (cropped to 16:9), a little blurred; it is darkened when
+ * drawn.  The blur is nine copies a couple of pixels apart, averaged, made once per cover into a small picture that is
+ * kept for a few games. */
 static SDL_Texture *poster_blur(const char *id)
 {
-	enum { NC = 6, SW = 64, SH = 36, BW = 320, BH = 180 };
+	enum { NC = 6, BW = 480, BH = 270 };
 	static struct { char id[48]; SDL_Texture *t; unsigned used; } cache[NC];
-	static SDL_Texture *small;
 	static unsigned tick;
 	int w = 0, h = 0;
 	SDL_Texture *src = id && id[0] ? (SDL_Texture *)covers_texture(R, id, &w, &h) : NULL;
@@ -1828,36 +1827,30 @@ static SDL_Texture *poster_blur(const char *id)
 		if (!cache[i].t) slot = i;
 		else if (cache[slot].t && cache[i].used < cache[slot].used) slot = i;
 	}
-	Uint32 fmt = SDL_PIXELFORMAT_RGBA8888;
-	SDL_RendererInfo info;
-	if (SDL_GetRendererInfo(R, &info) == 0 && info.num_texture_formats > 0) fmt = info.texture_formats[0];
-	if (!small) {
-		small = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, SW, SH);
-		if (!small) return NULL;
-		SDL_SetTextureScaleMode(small, SDL_ScaleModeLinear);
-		SDL_SetTextureBlendMode(small, SDL_BLENDMODE_BLEND);
-	}
 	if (!cache[slot].t) {
+		Uint32 fmt = SDL_PIXELFORMAT_RGBA8888;
+		SDL_RendererInfo info;
+		if (SDL_GetRendererInfo(R, &info) == 0 && info.num_texture_formats > 0) fmt = info.texture_formats[0];
 		cache[slot].t = SDL_CreateTexture(R, fmt, SDL_TEXTUREACCESS_TARGET, BW, BH);
 		if (!cache[slot].t) return NULL;
 		SDL_SetTextureScaleMode(cache[slot].t, SDL_ScaleModeLinear);
 	}
+	SDL_Rect crop = { 0, 0, w, h };                                      /* the middle of the cover, in 16:9 */
+	if (w * 9 > h * 16) { crop.w = h * 16 / 9; crop.x = (w - crop.w) / 2; }
+	else { crop.h = w * 9 / 16; crop.y = (h - crop.h) / 2; }
 	SDL_Texture *prev = SDL_GetRenderTarget(R);
 	SDL_RenderSetLogicalSize(R, 0, 0);
+	SDL_SetRenderTarget(R, cache[slot].t);
 	SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
 	SDL_SetRenderDrawColor(R, 0, 0, 0, 255);
-	SDL_SetRenderTarget(R, small);                                       /* 1: the cover, small */
 	SDL_RenderClear(R);
 	SDL_SetTextureBlendMode(src, SDL_BLENDMODE_BLEND);
-	SDL_RenderCopy(R, src, NULL, NULL);
-	SDL_SetRenderTarget(R, cache[slot].t);                               /* 2: spread out, nine copies averaged */
-	SDL_RenderClear(R);
 	for (int k = 0; k < 9; k++) {
-		SDL_Rect dst = { (k % 3 - 1) * 7, (k / 3 - 1) * 7, BW, BH };
-		SDL_SetTextureAlphaMod(small, (Uint8)(255 / (k + 1)));
-		SDL_RenderCopy(R, small, NULL, &dst);
+		SDL_Rect dst = { (k % 3 - 1) * 2, (k / 3 - 1) * 2, BW, BH };
+		SDL_SetTextureAlphaMod(src, (Uint8)(255 / (k + 1)));
+		SDL_RenderCopy(R, src, &crop, &dst);
 	}
-	SDL_SetTextureAlphaMod(small, 255);
+	SDL_SetTextureAlphaMod(src, 255);
 	SDL_SetRenderTarget(R, prev);
 	SDL_RenderSetLogicalSize(R, 1280, 720);
 	snprintf(cache[slot].id, sizeof(cache[slot].id), "%s", id);
@@ -1896,10 +1889,10 @@ static void poster_backdrop(entry_t *list, int count, grid_t *G)
 	if (!drew) return;
 	SDL_Color dk = th(4, 6, 16);
 	SDL_Color l0 = dk, l1 = dk, r0 = dk, r1 = dk;
-	l0.a = l1.a = 205; r0.a = r1.a = 50;
+	l0.a = l1.a = 235; r0.a = r1.a = 160;
 	shade_quad(0, 0, 1280, 720, l0, r0, r1, l1);                      /* darker on the left, where the name is */
 	SDL_Color t0 = dk, t1 = dk;
-	t0.a = 0; t1.a = 215;
+	t0.a = 0; t1.a = 200;
 	shade_quad(0, 330, 1280, 720, t0, t0, t1, t1);                    /* and at the bottom */
 }
 
@@ -1907,16 +1900,16 @@ static void poster_backdrop(entry_t *list, int count, grid_t *G)
 static SDL_Rect car_poster(entry_t *e, float d)
 {
 	float ad = fabsf(d);
-	int sz = (int)(124.0f + (ad < 1 ? 1 - ad : 0) * 72.0f);
-	float x = 250.0f + d * 148.0f + (d > 0 ? (d > 1 ? 1 : d) * 46.0f : -(d < -1 ? 1 : -d) * 30.0f);
+	int sz = (int)(112.0f + (ad < 1 ? 1 - ad : 0) * 118.0f);
+	float x = 250.0f + d * 140.0f + (d > 0 ? (d > 1 ? 1 : d) * 70.0f : -(d < -1 ? 1 : -d) * 50.0f);
 	int alpha = d < -1 ? (int)((1.0f + (d + 1.0f) * 1.3f) * 255) : 255, shade = 255 - (int)((ad > 1 ? 1 : ad) * 40);
 	if (x < -160 || x > 1440) return (SDL_Rect){ -1000, -1000, 1, 1 };
 	if (e->dir) {
-		SDL_Rect r = { (int)(x - sz / 2), 540 - sz / 2, sz, sz };
+		SDL_Rect r = { (int)(x - sz / 2), 520 - sz / 2, sz, sz };
 		folder_icon(r.x, r.y, sz);
 		return r;
 	}
-	return cover_draw_ex(ecover(e), x, 540.0f, sz, alpha, shade, 0);
+	return cover_draw_ex(ecover(e), x, 520.0f, sz, alpha, shade, 0);
 }
 
 static void entry_name(entry_t *e, const char *label, char *out, size_t n)
