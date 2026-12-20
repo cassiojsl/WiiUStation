@@ -732,6 +732,7 @@
 { "Move the picture: up / down", "Sposta l'immagine: su / giù" },
 { "The shape and size of the picture: 4:3, 4:3 Zoom (zoom locked at 110%), stretch or whole multiples.", "Forma e dimensione dell'immagine: 4:3, 4:3 Zoom (zoom bloccato al 110%), allunga o multipli interi." },
 { "Adjust picture...", "Regola immagine..." },
+{ "Adjust picture", "Regola immagine" },
 { "Zoom the picture, stretch its width or height and move it, to hide the black bars of some games. You see the changes on the game as you make them.", "Ingrandisci l'immagine, allunga larghezza o altezza e spostala, per nascondere le bande nere di alcuni giochi. Vedi le modifiche sul gioco mentre le fai." },
 { "Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.", "Ingrandisce l'immagine dal centro per nascondere le bande nere di alcuni giochi. Una cornice a immagine cresce con essa. Sotto il 100% l'immagine si rimpicciolisce e la cornice resta." },
 { "Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.", "Allarga o stringe l'immagine in larghezza. 100% è la forma normale. La cornice non cambia." },

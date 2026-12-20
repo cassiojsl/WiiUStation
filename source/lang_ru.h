@@ -761,6 +761,7 @@
 { "Move the picture: up / down", "Сдвиг изображения: вверх / вниз" },
 { "The shape and size of the picture: 4:3, 4:3 Zoom (zoom locked at 110%), stretch or whole multiples.", "Форма и размер изображения: 4:3, 4:3 Zoom (масштаб зафиксирован на 110%), растяжение или целые кратные." },
 { "Adjust picture...", "Настроить изображение..." },
+{ "Adjust picture", "Настроить изображение" },
 { "Zoom the picture, stretch its width or height and move it, to hide the black bars of some games. You see the changes on the game as you make them.", "Увеличивайте изображение, растягивайте его по ширине или высоте и сдвигайте, чтобы скрыть чёрные полосы в некоторых играх. Изменения видны прямо на игре." },
 { "Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.", "Увеличивает изображение от центра, чтобы скрыть чёрные полосы в некоторых играх. Рамка-картинка увеличивается вместе с ним. Ниже 100% изображение уменьшается, а рамка остаётся." },
 { "Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.", "Растягивает или сжимает изображение по ширине. 100% — обычная форма. Рамка не меняется." },

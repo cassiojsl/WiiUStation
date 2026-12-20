@@ -2587,6 +2587,13 @@ static void pos_fit(void)
 enum { A_ZOOM, A_STRW, A_STRH, A_POSX, A_POSY, A_COUNT };
 static const char *const adjLab[A_COUNT] = { "Zoom", "Picture width", "Picture height", "Move the picture: left / right", "Move the picture: up / down" };
 
+static const char *const adjHelp[A_COUNT] = {
+	"Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.",
+	"Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.",
+	"Stretches or squeezes the picture up and down. 100% is the normal shape. The border does not change.",
+	"Moves the picture to the left or right. The border stays where it is.",
+	"Moves the picture up or down. The border stays where it is." };
+
 static void adj_value(int sel, char *val, size_t n)
 {
 	switch (sel) {
@@ -2603,12 +2610,7 @@ static void adj_value(int sel, char *val, size_t n)
 static void adjust_live(int sel)
 {
 	const char *const *lab = adjLab;
-	static const char *help[A_COUNT] = {
-		"Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.",
-		"Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.",
-		"Stretches or squeezes the picture up and down. 100% is the normal shape. The border does not change.",
-		"Moves the picture to the left or right. The border stays where it is.",
-		"Moves the picture up or down. The border stays where it is." };
+
 	poll_buttons();
 	T.down = T.tapped = 0;
 	for (;;) {
@@ -2635,7 +2637,7 @@ static void adjust_live(int sel)
 		text(fontSmall, 76, 700, "Back", GREY, 0);
 		wiiu_button(190, 700, "Y");
 		text(fontSmall, 214, 700, "Reset to default", GREY, 0);
-		marquee(fontSmall, 840, 700, 760, help[sel], DIM, 1, 1);
+		marquee(fontSmall, 840, 700, 760, adjHelp[sel], DIM, 1, 1);
 		/* touch: the left / right halves of the bar change the value, a tap above it goes back */
 		if (tap_in(0, 596, 640, 124)) dir = -1;
 		else if (tap_in(640, 596, 640, 124)) dir = 1;
@@ -2683,7 +2685,7 @@ static void adjust_screen(void)
 		if (b & WIIU_BTN_DOWN) sel = (sel + 1) % A_COUNT;
 		int open = (b & WIIU_BTN_A) != 0;
 		draw_background();
-		int back = draw_header("Adjust picture", 1);
+		int back = draw_header(tr("Adjust picture"), 1);
 		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
 		for (int i = 0; i < A_COUNT; i++) {
 			int y = 150 + i * 78;
@@ -2694,7 +2696,7 @@ static void adjust_screen(void)
 			text(fontItem, 1070, y + 33, val, WHITE, 2);
 			if (tap_in(180, y, 920, 66)) { sel = i; open = 1; }
 		}
-		draw_footer("Opens the option with the game on the screen");
+		draw_footer(adjHelp[sel]);
 		present();
 		if (wiiu_quit || back || (b & WIIU_BTN_B)) break;
 		if (open) { adjust_live(sel); transition(); }

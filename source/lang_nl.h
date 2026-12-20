@@ -721,6 +721,7 @@
 { "Move the picture: up / down", "Beeld verplaatsen: omhoog / omlaag" },
 { "The shape and size of the picture: 4:3, 4:3 Zoom (zoom locked at 110%), stretch or whole multiples.", "Vorm en grootte van het beeld: 4:3, 4:3 Zoom (zoom vast op 110%), uitrekken of hele veelvouden." },
 { "Adjust picture...", "Beeld aanpassen..." },
+{ "Adjust picture", "Beeld aanpassen" },
 { "Zoom the picture, stretch its width or height and move it, to hide the black bars of some games. You see the changes on the game as you make them.", "Zoom het beeld in, rek de breedte of hoogte uit en verschuif het, om de zwarte balken van sommige games te verbergen. Je ziet de wijzigingen direct in de game." },
 { "Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.", "Vergroot het beeld vanuit het midden om de zwarte balken van sommige spellen te verbergen. Een randafbeelding groeit mee. Onder 100% wordt het beeld kleiner en blijft de rand." },
 { "Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.", "Rekt het beeld in de breedte uit of drukt het samen. 100% is de normale vorm. De rand verandert niet." },
