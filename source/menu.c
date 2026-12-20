@@ -2584,46 +2584,48 @@ static void pos_fit(void)
 	if (cfg.pos_y > ly) cfg.pos_y = ly;
 }
 
-/* Zoom, stretch and position: the game stays on the screen and every change is seen at once.
- * Up / down choose the option, left / right change it (held: bigger steps), Y puts it back to
- * normal, B goes back. */
-static void adjust_screen(void)
+enum { A_ZOOM, A_STRW, A_STRH, A_POSX, A_POSY, A_COUNT };
+static const char *const adjLab[A_COUNT] = { "Zoom", "Picture width", "Picture height", "Move the picture: left / right", "Move the picture: up / down" };
+
+static void adj_value(int sel, char *val, size_t n)
 {
-	enum { A_ZOOM, A_STRW, A_STRH, A_POSX, A_POSY, A_COUNT };
-	static const char *lab[A_COUNT] = { "Zoom", "Picture width", "Picture height", "Move the picture: left / right", "Move the picture: up / down" };
+	switch (sel) {
+	case A_ZOOM: snprintf(val, n, "%d%%", cfg.zoom); break;
+	case A_STRW: snprintf(val, n, "%d%%", cfg.stretch_w); break;
+	case A_STRH: snprintf(val, n, "%d%%", cfg.stretch_h); break;
+	case A_POSX: snprintf(val, n, "%+d", cfg.pos_x); break;
+	default:     snprintf(val, n, "%+d", cfg.pos_y); break;
+	}
+}
+
+/* One option of Adjust picture, with the game on the screen: every change is seen at once.
+ * Left / right change it (held: bigger steps), Y puts it back to normal, B goes back to the list. */
+static void adjust_live(int sel)
+{
+	const char *const *lab = adjLab;
 	static const char *help[A_COUNT] = {
 		"Enlarges the picture from its centre, to hide the black bars of some games. A border image grows with it. Below 100% the picture gets smaller and the border stays.",
 		"Stretches or squeezes the picture sideways. 100% is the normal shape. The border does not change.",
 		"Stretches or squeezes the picture up and down. 100% is the normal shape. The border does not change.",
 		"Moves the picture to the left or right. The border stays where it is.",
 		"Moves the picture up or down. The border stays where it is." };
-	int sel = A_ZOOM;
+	poll_buttons();
+	T.down = T.tapped = 0;
 	for (;;) {
 		poll_touch();
 		uint32_t b = poll_buttons();
 		int dir = 0, back = 0;
-		if (b & WIIU_BTN_UP) sel = (sel + A_COUNT - 1) % A_COUNT;
-		if (b & WIIU_BTN_DOWN) sel = (sel + 1) % A_COUNT;
 		if (b & (WIIU_BTN_RIGHT | WIIU_BTN_A)) dir = 1;
 		if (b & WIIU_BTN_LEFT) dir = -1;
 		char val[16];
-		switch (sel) {
-		case A_ZOOM: snprintf(val, sizeof(val), "%d%%", cfg.zoom); break;
-		case A_STRW: snprintf(val, sizeof(val), "%d%%", cfg.stretch_w); break;
-		case A_STRH: snprintf(val, sizeof(val), "%d%%", cfg.stretch_h); break;
-		case A_POSX: snprintf(val, sizeof(val), "%+d", cfg.pos_x); break;
-		default:     snprintf(val, sizeof(val), "%+d", cfg.pos_y); break;
-		}
+		adj_value(sel, val, sizeof(val));
 		SDL_Texture *pv = (SDL_Texture *)video_preview();
 		SDL_SetRenderDrawColor(R, 0, 0, 0, 255);
 		SDL_RenderClear(R);
 		if (pv) SDL_RenderCopy(R, pv, NULL, NULL);
 		SDL_Color k = { 0, 0, 0 }, hi = th(0, 140, 220);
 		fill(0, 596, 1280, 124, k, 190);
-		char cnt[16];
-		snprintf(cnt, sizeof(cnt), "%d/%d", sel + 1, (int)A_COUNT);
 		text(fontSmall, 640, 616, lab[sel], GREY, 1);
-		text(fontSmall, 1240, 616, cnt, DIM, 2);
 		rrect(440, 634, 400, 48, 24, hi, 230);
 		text(fontItem, 640, 658, val, WHITE, 1);
 		float lq[6] = { 404, 658, 424, 644, 424, 672 }, rq[6] = { 876, 658, 856, 644, 856, 672 };
@@ -2664,6 +2666,38 @@ static void adjust_screen(void)
 		default:     cfg.pos_y += st; break;
 		}
 		pos_fit();
+	}
+}
+
+/* Adjust picture: the list of options.  An option opens with the game on the screen. */
+static void adjust_screen(void)
+{
+	int sel = 0;
+	poll_buttons();
+	T.down = T.tapped = 0;
+	transition();
+	for (;;) {
+		poll_touch();
+		uint32_t b = poll_buttons();
+		if (b & WIIU_BTN_UP) sel = (sel + A_COUNT - 1) % A_COUNT;
+		if (b & WIIU_BTN_DOWN) sel = (sel + 1) % A_COUNT;
+		int open = (b & WIIU_BTN_A) != 0;
+		draw_background();
+		int back = draw_header("Adjust picture", 1);
+		SDL_Color card = th(14, 18, 40), hl = th(0, 140, 220);
+		for (int i = 0; i < A_COUNT; i++) {
+			int y = 150 + i * 78;
+			rrect(180, y, 920, 66, 18, i == sel ? hl : card, i == sel ? 235 : 200);
+			text(fontItem, 210, y + 33, adjLab[i], WHITE, 0);
+			char val[16];
+			adj_value(i, val, sizeof(val));
+			text(fontItem, 1070, y + 33, val, WHITE, 2);
+			if (tap_in(180, y, 920, 66)) { sel = i; open = 1; }
+		}
+		draw_footer("Opens the option with the game on the screen");
+		present();
+		if (wiiu_quit || back || (b & WIIU_BTN_B)) break;
+		if (open) { adjust_live(sel); transition(); }
 	}
 }
 
