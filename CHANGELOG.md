@@ -13,9 +13,6 @@
 - The default hotkey button is now L3 (press the left stick) instead of − (Select), which the game also sees. Settings you already saved keep their hotkey button; "Restore default layout" in Settings > Hotkeys switches to L3.
 - The brightness (glow) effect no longer spills past the edges of the picture onto the border.
 
-### Removed
-- Copying a save from one memory card to another (X in the Memory cards screen). A save put on the card of a different game could make that game show wrong text on screen. Saves can still be viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
-
 ### Fixed
 - A USB drive that is not FAT32 (for example one formatted by the Wii U) is now opened once and then left alone, instead of being read again every time the menu opens.
 - Some Settings rows showed the name of the next row.
