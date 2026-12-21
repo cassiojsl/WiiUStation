@@ -3,41 +3,23 @@
 ## v1.0.9
 
 ### Added
-- **Light gun for player 2**: Settings > Player 2 controller now offers GunCon and Justifier. Player 2
-  aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons
-  from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other
-  Wii Remote. Not available on a multitap.
-- **Adjust picture...** (in a game's menu, under Screen): **Zoom** (50% to 200%), **Picture width**
-  and **Picture height** (50% to 200%) and **Move the picture** (left / right, up / down). Each
-  option opens with the game on the screen, so you see the change as you make it. It is saved per
-  game, Y puts an option back to normal and holding left / right makes the step
-  bigger. A bezel image stays in place and only grows with a zoom above 100%.
-- **4:3 Zoom**, a new Aspect: 4:3 with the zoom at 110%. It takes the place of Auto zoom, so games
-  that used Auto zoom now open in 4:3 Zoom.
-- **Six new ways to show the games**, next to the carousel (Settings > View, or X in the games list):
-  Cover Flow, Wheel, Stack, Bar, Poster and Two rows.
-- **log.txt now lists the cheats**: when a game opens, each of its cheats with its name, on / off and
-  the start of its code, and a line whenever one is turned on or off.
+- **Light gun for player 2**: Settings > Player 2 controller now offers GunCon and Justifier. Player 2 aims with their own Wii Remote (sensor bar), which has its own blue crosshair and its own buttons from the Button mapping screen. Player 1 keeps the GamePad touch screen or the first other Wii Remote. Not available on a multitap.
+- **Adjust picture...** (in a game's menu, under Screen): **Zoom** (50% to 200%), **Picture width** and **Picture height** (50% to 200%) and **Move the picture** (left / right, up / down). Each option opens with the game on the screen, so you see the change as you make it. It is saved per game, Y puts an option back to normal and holding left / right makes the step bigger. A bezel image stays in place and only grows with a zoom above 100%.
+- **4:3 Zoom**, a new Aspect: 4:3 with the zoom at 110%. It takes the place of Auto zoom, so games that used Auto zoom now open in 4:3 Zoom.
+- **Six new ways to show the games**, next to the carousel (Settings > View, or X in the games list): Cover Flow, Wheel, Stack, Bar, Poster and Two rows.
+- **log.txt now lists the cheats**: when a game opens, each of its cheats with its name, on / off and the start of its code, and a line whenever one is turned on or off.
 
 ### Changed
-- The default hotkey button is now L3 (press the left stick) instead of − (Select), which the
-  game also sees. Settings you already saved keep their hotkey button; "Restore default layout"
-  in Settings > Hotkeys switches to L3.
+- The default hotkey button is now L3 (press the left stick) instead of − (Select), which the game also sees. Settings you already saved keep their hotkey button; "Restore default layout" in Settings > Hotkeys switches to L3.
 - The brightness (glow) effect no longer spills past the edges of the picture onto the border.
 
 ### Removed
-- Copying a save from one memory card to another (X in the Memory cards screen). A save put on the
-  card of a different game could make that game show wrong text on screen. Saves can still be
-  viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
+- Copying a save from one memory card to another (X in the Memory cards screen). A save put on the card of a different game could make that game show wrong text on screen. Saves can still be viewed and deleted, and a card file copied by hand to `WiiUStation/saves` still works.
 
 ### Fixed
-- A USB drive that is not FAT32 (for example one formatted by the Wii U) is now opened once and then
-  left alone, instead of being read again every time the menu opens.
+- A USB drive that is not FAT32 (for example one formatted by the Wii U) is now opened once and then left alone, instead of being read again every time the menu opens.
 - Some Settings rows showed the name of the next row.
-- Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was
-  saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads,
-  Circle and Cross are the gun's A and B, Start is Start (the default layout keeps B to shoot and
-  A to reload). The mapping screen names these buttons when the controller is a light gun.
+- Light gun games (GunCon, Justifier) now follow the Wii Remote + Nunchuk button mapping. It was saved but ignored: B always shot and A always reloaded. Square is the trigger, Triangle reloads, Circle and Cross are the gun's A and B, Start is Start (the default layout keeps B to shoot and A to reload). The mapping screen names these buttons when the controller is a light gun.
 
 ## v1.0.8
 
