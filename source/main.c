@@ -1207,9 +1207,24 @@ static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, un
 		 * the picture reloads. A / B / + are the gun's other buttons. */
 		int remote = p->kind >= PADKIND_REMOTE;
 		/* a Wii Remote / Nunchuk uses its own layout (Button mapping), not the fixed GamePad buttons */
-		uint32_t h = wiiu_input_get(0)->held | (remote ? 0 : p->held);
 		gunbtns_t rg = { 0, 0, 0, 0, 0 };
 		if (remote) rg = gun_buttons(p);
+		if (port == 1) {
+			/* player 2's gun: its own remote aims and shoots, whatever player 1 is using */
+			uint32_t h2 = p->held;
+			switch (id) {
+			case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X:     return (int16_t)(aim2.ir ? aim2.gx : 0);
+			case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y:     return (int16_t)(aim2.ir ? aim2.gy : 0);
+			case RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN: return aim2.ir && !aim2.irIn;
+			case RETRO_DEVICE_ID_LIGHTGUN_TRIGGER:      return (aim2.ir ? (rg.trig && aim2.irIn) : rg.trig) || (h2 & WIIU_BTN_ZR) != 0;
+			case RETRO_DEVICE_ID_LIGHTGUN_RELOAD:       return rg.reload || (aim2.ir && rg.trig && !aim2.irIn) || (h2 & WIIU_BTN_ZL) != 0;
+			case RETRO_DEVICE_ID_LIGHTGUN_AUX_A:        return (h2 & WIIU_BTN_A) != 0 || rg.a;
+			case RETRO_DEVICE_ID_LIGHTGUN_AUX_B:        return (h2 & WIIU_BTN_B) != 0 || rg.b;
+			case RETRO_DEVICE_ID_LIGHTGUN_START:        return (h2 & WIIU_BTN_PLUS) != 0 || rg.start;
+			}
+			return 0;
+		}
+		uint32_t h = wiiu_input_get(0)->held | (remote ? 0 : p->held);
 		switch (id) {
 		case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X:     return (int16_t)touch.gx;
 		case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y:     return (int16_t)touch.gy;
